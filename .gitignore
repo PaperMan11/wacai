@@ -1,0 +1,27 @@
+# 依赖
+node_modules/
+miniprogram_npm/
+
+# 构建与缓存产物
+dist/
+build/
+.cache/
+*.log
+log/
+
+# 开发文档
+# docs/
+
+# 开发者工具截图
+.screenshots/
+
+# 本地私有配置
+project.private.config.json
+.env
+.env.*
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
