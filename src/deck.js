@@ -102,7 +102,7 @@ function allocateQuotas(visible, targetType) {
  * @param {number[][]} columns 当前 7 列，索引 0 为顶张（可见）
  * @param {(number|null)[]} pool 当前 21 张池牌（全部可见）
  * @param {number} targetType 首点确定的收集目标
- * @param {{kind:'col', col:number}|{kind:'pool', index:number}} firstMove 首点取牌，参与可解校验
+ * @param {{kind:'col', col:number, index?:number}|{kind:'pool', index:number}} firstMove 首点取牌，参与可解校验
  * @param {() => number} [rand] 随机源
  * @returns {{columns:number[][], pool:number[], quotas:number[], attempts:number, solved:boolean}}
  */

@@ -31,7 +31,7 @@ function pickFirstMove(preview) {
   const pick = Math.floor(Math.random() * (topCols.length + poolFree.length));
   if (pick < topCols.length) {
     const col = topCols[pick];
-    return { type: preview.columns[col][0], move: { kind: 'col', col } };
+    return { type: preview.columns[col][0], move: { kind: 'col', col, index: 0 } };
   }
   const index = poolFree[pick - topCols.length];
   return { type: preview.pool[index], move: { kind: 'pool', index } };

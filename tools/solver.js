@@ -67,11 +67,16 @@ function remainingTarget(state) {
   return n;
 }
 
+/**
+ * 可行动作 = 列内任意一张（含被覆盖的牌，求解器按已知牌面推演）+ 池中剩余牌
+ * 这样校验更宽松：真人对暗牌是盲抽，求解器已知内容，可解性判定偏乐观
+ */
 function candidateMoves(state) {
   const moves = [];
   for (let c = 0; c < state.columns.length; c++) {
-    if (state.columns[c].length) {
-      moves.push({ kind: 'col', col: c, type: state.columns[c][0] });
+    const column = state.columns[c];
+    for (let d = 0; d < column.length; d++) {
+      moves.push({ kind: 'col', col: c, index: d, type: column[d] });
     }
   }
   for (let i = 0; i < state.pool.length; i++) {
@@ -98,7 +103,7 @@ function scoreMove(state, move) {
 function applyMove(state, move) {
   let type;
   if (move.kind === 'col') {
-    type = state.columns[move.col].shift();
+    type = state.columns[move.col].splice(move.index || 0, 1)[0];
   } else {
     type = state.pool[move.index];
     state.pool[move.index] = null;
@@ -176,7 +181,7 @@ function search(state, depth, memo) {
  * @param {number[][]} columns 7 列，索引 0 为顶张
  * @param {(number|null)[]} pool 21 张公开牌
  * @param {number} targetType 目标蔬菜索引
- * @param {{kind:'col', col:number}|{kind:'pool', index:number}} [firstMove] 首点取牌，作为强制首步参与校验
+ * @param {{kind:'col', col:number, index?:number}|{kind:'pool', index:number}} [firstMove] 首点取牌，作为强制首步参与校验
  * @returns {{solved:boolean, nodes:number}}
  */
 function canSolve(columns, pool, targetType, firstMove) {

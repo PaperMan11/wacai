@@ -10,14 +10,17 @@ function pointInRect(px, py, rect) {
 }
 
 /**
- * 命中牌：上半区只认顶张（渲染在 depth 最大处、压在最上层），下半区认未被取走的牌
- * @returns {{kind:'col', col:number}|{kind:'pool', index:number}|null}
+ * 命中牌：列内任意一张都可抽取，按绘制顺序反向查找
+ * 索引 0 是压在最上层的顶张（整张可点），其余牌被下层压住，只有顶部露出的边带可点
+ * @returns {{kind:'col', col:number, index:number}|{kind:'pool', index:number}|null}
  */
 function hitBoard(layout, board, px, py) {
   for (let c = 0; c < CONFIG.COLUMNS; c++) {
-    if (!board.columns[c].length) continue;
-    const rect = layout.yardCards[c * CONFIG.COLUMN_DEPTH + (CONFIG.COLUMN_DEPTH - 1)];
-    if (pointInRect(px, py, rect)) return { kind: 'col', col: c };
+    const column = board.columns[c];
+    for (let i = 0; i < column.length; i++) {
+      const rect = layout.yardCards[c * CONFIG.COLUMN_DEPTH + (CONFIG.COLUMN_DEPTH - 1 - i)];
+      if (pointInRect(px, py, rect)) return { kind: 'col', col: c, index: i };
+    }
   }
   for (let i = 0; i < layout.poolCards.length; i++) {
     if (board.pool[i] === null) continue;

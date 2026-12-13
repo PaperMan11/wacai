@@ -53,12 +53,17 @@ function canTake(board) {
   return board.status === 'playing' && board.tray.length < CONFIG.TRAY_SIZE;
 }
 
-/** 取某列顶张，返回来源信息；无牌可取时返回 null */
-function takeColumn(board, col) {
+/**
+ * 取某列中的一张牌，index 为列内下标（0 为顶张，其余为被覆盖的牌）
+ * 取走后该列后方的牌下标前移、整体下移一层
+ */
+function takeColumn(board, col, index) {
   if (!canTake(board)) return null;
   const column = board.columns[col];
-  if (!column || !column.length) return null;
-  return { type: column.shift(), zone: 0, col, poolIndex: -1 };
+  const at = index || 0;
+  if (!column || at < 0 || at >= column.length) return null;
+  const type = column.splice(at, 1)[0];
+  return { type, zone: 0, col, index: at, poolIndex: -1 };
 }
 
 /** 取池中某张，原位留 null 占位；已被取走时返回 null */
@@ -138,14 +143,16 @@ function settle(board) {
 
 /**
  * 复活：槽位中的牌按原路退回，而不是清空
- * 逆序退回可恢复列内原有顺序，且不破坏场上的张数配平；已收集的目标牌不退
+ * 列牌插回它被取走时的下标（超出当前长度则压到列尾），已收集的目标牌不退
  */
 function reviveReturn(board) {
   if (board.status !== 'reviving') return false;
   while (board.tray.length) {
     const card = board.tray.pop();
     if (card.zone === 0) {
-      board.columns[card.col].unshift(card.type);
+      const column = board.columns[card.col];
+      const at = Math.min(card.index >= 0 ? card.index : 0, column.length);
+      column.splice(at, 0, card.type);
     } else {
       board.pool[card.poolIndex] = card.type;
     }

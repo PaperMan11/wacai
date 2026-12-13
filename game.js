@@ -48,10 +48,11 @@ const anim = createAnimator();
 // 进游戏直接铺牌，收集目标由首次点击的蔬菜决定
 let board = createBoard();
 
-/** 命中结果对应的卡牌矩形（列只取顶张） */
+/** 命中结果对应的卡牌矩形（列内按被点中的那一张算） */
 function hitRect(hit) {
   if (hit.kind === 'col') {
-    return layout.yardCards[hit.col * CONFIG.COLUMN_DEPTH + (CONFIG.COLUMN_DEPTH - 1)];
+    const depth = CONFIG.COLUMN_DEPTH - 1 - (hit.index || 0);
+    return layout.yardCards[hit.col * CONFIG.COLUMN_DEPTH + depth];
   }
   return layout.poolCards[hit.index];
 }
@@ -92,18 +93,26 @@ function tapPlaying(px, py) {
 
   // 首点：以该蔬菜为收集目标，并按可见牌重排背面牌
   if (board.targetType < 0) {
-    const type = hit.kind === 'col' ? board.columns[hit.col][0] : board.pool[hit.index];
+    const type =
+      hit.kind === 'col'
+        ? board.columns[hit.col][hit.index || 0]
+        : board.pool[hit.index];
     setTarget(board, type, hit);
   }
 
-  const card = hit.kind === 'col' ? takeColumn(board, hit.col) : takePool(board, hit.index);
+  const card =
+    hit.kind === 'col'
+      ? takeColumn(board, hit.col, hit.index)
+      : takePool(board, hit.index);
   if (!card) return;
 
   const from = hitRect(hit);
   const to = slotRect(previewSlot(board, card));
 
-  // 取走列顶张后，下一张翻面成为新的顶张
-  if (hit.kind === 'col' && board.columns[hit.col].length) flip(anim, hit.col);
+  // 只有取走顶张才会露出下一张，其余牌被取走后无需翻面
+  if (hit.kind === 'col' && card.index === 0 && board.columns[hit.col].length) {
+    flip(anim, hit.col);
+  }
 
   fly(anim, {
     type: card.type,
@@ -118,10 +127,14 @@ function playReviveReturn(cards) {
   reviveReturn(board);
   for (let i = 0; i < cards.length; i++) {
     const item = cards[i];
-    const to =
-      item.card.zone === 0
-        ? layout.yardCards[item.card.col * CONFIG.COLUMN_DEPTH + (CONFIG.COLUMN_DEPTH - 1)]
-        : layout.poolCards[item.card.poolIndex];
+    let to;
+    if (item.card.zone === 0) {
+      const column = board.columns[item.card.col];
+      const at = Math.min(item.card.index || 0, column.length - 1);
+      to = layout.yardCards[item.card.col * CONFIG.COLUMN_DEPTH + (CONFIG.COLUMN_DEPTH - 1 - at)];
+    } else {
+      to = layout.poolCards[item.card.poolIndex];
+    }
     fly(anim, {
       type: item.card.type,
       from: layout.traySlots[item.slot],
