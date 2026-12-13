@@ -18,6 +18,8 @@ const COLORS = {
   collectBg: 'rgba(255, 255, 255, 0.07)', // 收集区面板底色
   barTrack: 'rgba(255, 255, 255, 0.16)', // 进度条底槽
   barFill: '#2F6B45', // 进度条填充
+  hudBtn: 'rgba(255, 255, 255, 0.10)', // HUD 小按钮底色
+  hudBtnBorder: 'rgba(255, 255, 255, 0.24)', // HUD 小按钮描边
   text: '#FFFFFF', // 主文字色
   textMuted: 'rgba(255, 255, 255, 0.55)', // 次要文字色
   panel: '#FFF8E8', // 弹窗面板底色
@@ -308,8 +310,8 @@ function drawFlights(ctx, anim) {
   }
 }
 
-// 绘制顶部信息栏：标题、收集目标与进度条
-function drawHud(ctx, layout, board) {
+// 绘制顶部信息栏：标题、收集目标、进度条与每日挑战入口
+function drawHud(ctx, layout, board, dailyLabel) {
   const { hud } = layout;
 
   // 右上角固定留给系统胶囊按钮，HUD 内容一律左对齐
@@ -319,6 +321,22 @@ function drawHud(ctx, layout, board) {
   ctx.fillStyle = COLORS.text;
   ctx.font = 'bold 18px sans-serif';
   ctx.fillText('挖菜菜', hud.x, hud.y + 12);
+
+  if (dailyLabel) {
+    const btn = hud.daily;
+    ctx.fillStyle = COLORS.hudBtn;
+    roundRect(ctx, btn.x, btn.y, btn.w, btn.h, btn.h / 2);
+    ctx.fill();
+    ctx.strokeStyle = COLORS.hudBtnBorder;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = COLORS.text;
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(dailyLabel, btn.x + btn.w / 2, btn.y + btn.h / 2);
+    ctx.textAlign = 'left';
+  }
 
   if (board.targetType < 0) {
     ctx.fillStyle = COLORS.textMuted;
@@ -349,14 +367,14 @@ function drawHud(ctx, layout, board) {
 }
 
 // 对局绘制：背景 + 四区 + 飞牌 + HUD
-function drawBoard(ctx, layout, board, anim) {
+function drawBoard(ctx, layout, board, anim, dailyLabel) {
   drawBackground(ctx, layout);
   drawYard(ctx, layout, board, anim);
   drawPool(ctx, layout, board);
   drawCollect(ctx, layout, board, anim);
   drawTray(ctx, layout, board, anim);
   drawFlights(ctx, anim);
-  drawHud(ctx, layout, board);
+  drawHud(ctx, layout, board, dailyLabel);
 }
 
 function drawButton(ctx, rect, label, primary) {

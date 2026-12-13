@@ -2,6 +2,7 @@
  * 挖菜菜 —— 抖音小游戏
  * M1：完整对局闭环（首点定目标 → 取牌 / 收集 → 三消 → 胜负 → 复活）
  * M2：飞牌 / 消除 / 翻面 / 收集弹跳动画 + 输入锁
+ * M3：本地存档（统计 / 每日成绩）与按日期种子的每日挑战
  * 文档：docs/开发文档.md
  */
 
@@ -18,7 +19,7 @@ const {
   settle,
   reviveReturn,
 } = require('./src/board');
-const { hitBoard, hitModalButton } = require('./src/input');
+const { hitBoard, hitDaily, hitModalButton } = require('./src/input');
 const {
   createAnimator,
   fly,
@@ -28,6 +29,8 @@ const {
   update: updateAnim,
 } = require('./src/anim');
 const { initRender, drawBoard, drawModal } = require('./src/render');
+const storage = require('./src/storage');
+const rng = require('./src/rng');
 
 const sys = tt.getSystemInfoSync();
 const DPR = Math.min(sys.pixelRatio || 1, 2);
@@ -44,9 +47,76 @@ initRender(DPR);
 
 const layout = computeLayout(W, H, sys.safeArea);
 const anim = createAnimator();
+const save = storage.load();
 
-// 进游戏直接铺牌，收集目标由首次点击的蔬菜决定
+// 进游戏直接铺经典牌局，收集目标由首次点击的蔬菜决定
 let board = createBoard();
+let mode = 'classic'; // classic | daily
+let dailyDate = '';
+let dailyBaseSeed = 0;
+let recorded = false; // 本局结果是否已写档
+let notice = null; // 轻量提示弹窗 { title, lines }
+
+function resetAnim() {
+  anim.flights.length = 0;
+  anim.clears.length = 0;
+  anim.pops.length = 0;
+  anim.flips = {};
+  anim.busy = false;
+}
+
+function startBoard(rand) {
+  board = createBoard(rand);
+  recorded = false;
+  resetAnim();
+}
+
+/** 每日挑战：按钮文案随当日状态变化 */
+function dailyLabel() {
+  const today = rng.dateKey();
+  if (mode === 'daily') return '今日挑战中';
+  const entry = storage.dailyFor(save, today);
+  if (!entry) return '每日挑战';
+  return entry.won ? '今日通关' : '今日 ' + entry.collected + '/' + CONFIG.TARGET_GOAL;
+}
+
+/** 开始今日挑战；当天已挑战过则弹提示 */
+function startDaily() {
+  const today = rng.dateKey();
+  const entry = storage.dailyFor(save, today);
+  if (entry) {
+    notice = {
+      title: entry.won ? '今日已通关' : '今日挑战完成',
+      lines: ['收集 ' + entry.collected + ' / ' + CONFIG.TARGET_GOAL, '明天再来挑战新牌局'],
+    };
+    return;
+  }
+  mode = 'daily';
+  dailyDate = today;
+  dailyBaseSeed = rng.seedFromDate(today);
+  startBoard(rng.createRng(dailyBaseSeed));
+}
+
+/** 每日挑战的背面牌种子：同一日期 + 同一次首点必定得到同一副牌 */
+function dailyComposeRand(hit) {
+  if (mode !== 'daily') return undefined;
+  const pickKey =
+    hit.kind === 'col'
+      ? hit.col * CONFIG.COLUMN_DEPTH + (hit.index || 0)
+      : 100 + hit.index;
+  return rng.createRng((dailyBaseSeed + (pickKey + 1) * 7919) >>> 0);
+}
+
+/** 结算写档：每局只写一次，每日局额外记录当日成绩 */
+function recordIfNeeded() {
+  if (recorded) return;
+  if (board.status !== 'win' && board.status !== 'lose') return;
+  recorded = true;
+
+  const won = board.status === 'win';
+  storage.recordResult(save, { won, collected: board.collected });
+  if (mode === 'daily') storage.setDaily(save, dailyDate, won, board.collected);
+}
 
 /** 命中结果对应的卡牌矩形（列内按被点中的那一张算） */
 function hitRect(hit) {
@@ -97,7 +167,7 @@ function tapPlaying(px, py) {
       hit.kind === 'col'
         ? board.columns[hit.col][hit.index || 0]
         : board.pool[hit.index];
-    setTarget(board, type, hit);
+    setTarget(board, type, hit, dailyComposeRand(hit));
   }
 
   const card =
@@ -146,7 +216,19 @@ function playReviveReturn(cards) {
 }
 
 function handleTap(px, py) {
+  // 提示弹窗优先，点主按钮关闭
+  if (notice) {
+    if (hitModalButton(layout, px, py, true) === 0) notice = null;
+    return;
+  }
+
   if (board.status === 'playing') {
+    if (anim.busy) return;
+    // 经典模式下可随时切到每日挑战（会放弃当前局，不计入统计）
+    if (mode === 'classic' && hitDaily(layout, px, py)) {
+      startDaily();
+      return;
+    }
     tapPlaying(px, py);
     return;
   }
@@ -164,13 +246,10 @@ function handleTap(px, py) {
     return;
   }
 
-  // win / lose 结算：点击主按钮开新局
+  // win / lose 结算：点击主按钮回到经典模式新局
   if (hitModalButton(layout, px, py, true) === 0) {
-    board = createBoard();
-    anim.flights.length = 0;
-    anim.clears.length = 0;
-    anim.pops.length = 0;
-    anim.flips = {};
+    mode = 'classic';
+    startBoard();
   }
 }
 
@@ -189,9 +268,12 @@ function loop(now) {
   if (dt > 0.05) dt = 0.05;
 
   updateAnim(anim, dt);
-  drawBoard(ctx, layout, board, anim);
+  recordIfNeeded();
+  drawBoard(ctx, layout, board, anim, dailyLabel());
 
-  if (board.status === 'reviving') {
+  if (notice) {
+    drawModal(ctx, layout, { title: notice.title, lines: notice.lines, primary: '知道了' });
+  } else if (board.status === 'reviving') {
     drawModal(ctx, layout, {
       title: '槽位已满',
       lines: ['收回槽位卡牌可继续本局', 'M1 以普通弹窗占位，M4 接入激励视频'],
@@ -200,14 +282,20 @@ function loop(now) {
   } else if (board.status === 'win') {
     drawModal(ctx, layout, {
       title: '通关！',
-      lines: ['目标 ' + VEGETABLES[board.targetType].emoji + ' 已收集 ' + CONFIG.TARGET_GOAL + ' 棵'],
-      primary: '再来一局',
+      lines: [
+        '目标 ' + VEGETABLES[board.targetType].emoji + ' 已收集 ' + CONFIG.TARGET_GOAL + ' 棵',
+        mode === 'daily' ? '今日挑战完成' : '最佳收集 ' + save.stats.bestCollected + ' / ' + CONFIG.TARGET_GOAL,
+      ],
+      primary: mode === 'daily' ? '返回经典' : '再来一局',
     });
   } else if (board.status === 'lose') {
     drawModal(ctx, layout, {
       title: '本局失败',
-      lines: ['已收集 ' + board.collected + ' / ' + CONFIG.TARGET_GOAL, '换一种目标蔬菜再试试'],
-      primary: '再来一局',
+      lines: [
+        '已收集 ' + board.collected + ' / ' + CONFIG.TARGET_GOAL,
+        mode === 'daily' ? '今日挑战已用完，明天再来' : '换一种目标蔬菜再试试',
+      ],
+      primary: mode === 'daily' ? '返回经典' : '再来一局',
     });
   }
 
@@ -222,12 +310,14 @@ tt.onShow(() => {
 });
 
 console.log(
-  '[挖菜菜] M2 启动 cardW=' +
+  '[挖菜菜] M3 启动 cardW=' +
     layout.cardW.toFixed(1) +
-    ' cardH=' +
-    layout.cardH.toFixed(1) +
-    ' 收集区高=' +
-    layout.collect.h.toFixed(1),
+    ' daily=' +
+    rng.dateKey() +
+    ' plays=' +
+    save.stats.plays +
+    ' wins=' +
+    save.stats.wins,
 );
 
 requestAnimationFrame(loop);

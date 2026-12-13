@@ -29,6 +29,11 @@ function hitBoard(layout, board, px, py) {
   return null;
 }
 
+/** 每日挑战按钮命中 */
+function hitDaily(layout, px, py) {
+  return pointInRect(px, py, layout.hud.daily);
+}
+
 /**
  * 弹窗按钮命中
  * @param {boolean} single true 查整宽主按钮，false 查左右双按钮
@@ -42,4 +47,4 @@ function hitModalButton(layout, px, py, single) {
   return -1;
 }
 
-module.exports = { pointInRect, hitBoard, hitModalButton };
+module.exports = { pointInRect, hitBoard, hitDaily, hitModalButton };

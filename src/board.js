@@ -27,11 +27,12 @@ function createBoard(rand) {
 /**
  * 首点确定收集目标：按可见牌重排背面牌，保证目标蔬菜 15 张且整局可解
  * @param {number} type 首点蔬菜索引
- * @param {{kind:'col', col:number}|{kind:'pool', index:number}} firstMove 首点取牌
+ * @param {{kind:'col', col:number, index?:number}|{kind:'pool', index:number}} firstMove 首点取牌
+ * @param {() => number} [rand] 每日挑战用固定随机源，保证同一首点得到同一副牌
  */
-function setTarget(board, type, firstMove) {
+function setTarget(board, type, firstMove, rand) {
   if (board.targetType >= 0) return board.targetType;
-  const composed = composeHidden(board.columns, board.pool, type, firstMove);
+  const composed = composeHidden(board.columns, board.pool, type, firstMove, rand);
   board.columns = composed.columns;
   board.pool = composed.pool;
   board.targetType = type;
