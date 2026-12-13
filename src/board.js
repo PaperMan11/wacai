@@ -71,9 +71,9 @@ function takePool(board, index) {
 }
 
 /**
- * 放入槽位：同类型聚拢，凑满 3 张立即消除
- * 只处理非目标蔬菜，目标蔬菜在 placeCard 中直接收集
- * @returns {boolean} 是否发生消除
+ * 放入槽位：同类型聚拢
+ * 凑满 3 张时先不移除，返回待消除的槽位下标，由动画播完再调用 clearTray
+ * @returns {{at:number, clearIndices:number[]}} at 为插入位置（槽位下标）
  */
 function insertTray(board, card) {
   let at = board.tray.length;
@@ -82,33 +82,43 @@ function insertTray(board, card) {
   }
   board.tray.splice(at, 0, card);
 
-  let same = 0;
-  for (let i = 0; i < board.tray.length; i++) {
-    if (board.tray[i].type === card.type) same++;
+  const clearIndices = [];
+  for (let i = board.tray.length - 1; i >= 0 && clearIndices.length < CONFIG.GROUP_SIZE; i--) {
+    if (board.tray[i].type === card.type) clearIndices.unshift(i);
   }
-  if (same < CONFIG.GROUP_SIZE) return false;
+  return {
+    at,
+    clearIndices: clearIndices.length === CONFIG.GROUP_SIZE ? clearIndices : [],
+  };
+}
 
-  let removed = 0;
-  for (let i = board.tray.length - 1; i >= 0 && removed < CONFIG.GROUP_SIZE; i--) {
-    if (board.tray[i].type === card.type) {
-      board.tray.splice(i, 1);
-      removed++;
-    }
+/** 移除已凑成三张的槽位牌，倒序删避免下标错位 */
+function clearTray(board, indices) {
+  const sorted = indices.slice().sort((a, b) => b - a);
+  for (let i = 0; i < sorted.length; i++) board.tray.splice(sorted[i], 1);
+}
+
+/** 预览落点：目标蔬菜落收集区，其余按同类型聚拢规则算槽位下标 */
+function previewSlot(board, card) {
+  if (card.type === board.targetType) return { zone: 'collect', index: board.collected };
+  let at = board.tray.length;
+  for (let i = 0; i < board.tray.length; i++) {
+    if (board.tray[i].type === card.type) at = i + 1;
   }
-  return true;
+  return { zone: 'tray', index: at };
 }
 
 /**
  * 取到的牌入账：目标蔬菜直接进收集区，其余进槽位
- * @returns {'collect'|'tray'} 落点
+ * @returns {{zone:'collect'|'tray', index:number, clearIndices?:number[]}}
  */
 function placeCard(board, card) {
   if (card.type === board.targetType) {
     board.collected += 1;
-    return 'collect';
+    return { zone: 'collect', index: board.collected - 1 };
   }
-  insertTray(board, card);
-  return 'tray';
+  const inserted = insertTray(board, card);
+  return { zone: 'tray', index: inserted.at, clearIndices: inserted.clearIndices };
 }
 
 /** 每次取牌后重算胜负：收集满 → 满槽复活/失败 → 无牌可取失败 */
@@ -152,6 +162,8 @@ module.exports = {
   takeColumn,
   takePool,
   insertTray,
+  clearTray,
+  previewSlot,
   placeCard,
   settle,
   reviveReturn,

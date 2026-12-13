@@ -70,6 +70,7 @@ function computeLayout(W, H, safeArea) {
   );
 
   const hudY = safeTop + HUD_TOP_PAD;
+  const hudBarW = Math.min(200, W - 2 * MARGIN - 72); // 右侧留出收集数文字位
   let yardY = top;
   let poolY = yardY + yardH + sectionGap;
   let collectY = poolY + poolH + sectionGap;
@@ -173,8 +174,14 @@ function computeLayout(W, H, safeArea) {
     gridW, // 网格总宽（COLUMNS 列卡牌加列间距）
     poolRows, // 下半区卡池实际行数
     sectionGap, // 各区域之间的垂直留白
-    // 顶部信息栏（分数、生命值等）区域
-    hud: { x: MARGIN, y: hudY, w: W - 2 * MARGIN, h: HUD_HEIGHT },
+    // 顶部信息栏（收集目标、收集进度条）
+    hud: {
+      x: MARGIN,
+      y: hudY,
+      w: W - 2 * MARGIN,
+      h: HUD_HEIGHT,
+      bar: { x: MARGIN, y: hudY + 28, w: hudBarW, h: 6 },
+    },
     // 上半区牌堆区域外框
     yard: { x: startX, y: yardY, w: gridW, h: yardH },
     // 下半区卡池区域外框
