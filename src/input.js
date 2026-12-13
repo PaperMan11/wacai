@@ -26,14 +26,6 @@ function hitBoard(layout, board, px, py) {
   return null;
 }
 
-/** @returns {number} 选菜按钮下标，未命中返回 -1 */
-function hitPicker(layout, px, py) {
-  for (let i = 0; i < layout.pickerButtons.length; i++) {
-    if (pointInRect(px, py, layout.pickerButtons[i])) return layout.pickerButtons[i].index;
-  }
-  return -1;
-}
-
 /**
  * 弹窗按钮命中
  * @param {boolean} single true 查整宽主按钮，false 查左右双按钮
@@ -47,4 +39,4 @@ function hitModalButton(layout, px, py, single) {
   return -1;
 }
 
-module.exports = { pointInRect, hitBoard, hitPicker, hitModalButton };
+module.exports = { pointInRect, hitBoard, hitModalButton };

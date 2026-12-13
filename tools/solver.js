@@ -1,13 +1,14 @@
 /**
- * 可解性求解器
+ * 可解性求解器（收集玩法）
+ * 目标蔬菜点击后直接进入收集区，不占槽位；其余蔬菜进槽位，三张同类消除
  * 状态结构与 src/board.js 内部一致：columns 为 7 列，索引 0 为顶张；pool 取走后置 null
- * 纯逻辑、不依赖 tt，Node 校验与线上发牌校验共用同一份实现
+ * 纯逻辑、不依赖 tt，首点补暗牌校验与 Node 批量校验共用同一份实现
  */
 
 const { CONFIG } = require('../src/constants');
 
 const MAX_STEPS = 80; // 单局最多取牌步数，63 张牌留出余量
-const MAX_NODES = 20000; // 搜索节点上限，超出后保守判为不可解并重发
+const MAX_NODES = 20000; // 搜索节点上限，超出后保守判为不可解并重试
 
 /** 复制一份可安全推演的牌局状态 */
 function createState(columns, pool, targetType) {
@@ -15,7 +16,7 @@ function createState(columns, pool, targetType) {
     columns: columns.map((column) => column.slice()),
     pool: pool.slice(),
     tray: [],
-    progress: 0,
+    collected: 0,
     targetType,
   };
 }
@@ -25,7 +26,7 @@ function cloneState(state) {
     columns: state.columns.map((column) => column.slice()),
     pool: state.pool.slice(),
     tray: state.tray.slice(),
-    progress: state.progress,
+    collected: state.collected,
     targetType: state.targetType,
   };
 }
@@ -51,7 +52,7 @@ function visibleCount(state, type) {
   return n;
 }
 
-/** 场上（列 + 池 + 槽位）剩余目标牌，用于提前剪枝 */
+/** 场上（列 + 池）剩余目标牌，槽位里永远没有目标牌，用于提前剪枝 */
 function remainingTarget(state) {
   let n = 0;
   for (let c = 0; c < state.columns.length; c++) {
@@ -62,9 +63,6 @@ function remainingTarget(state) {
   }
   for (let i = 0; i < state.pool.length; i++) {
     if (state.pool[i] === state.targetType) n++;
-  }
-  for (let i = 0; i < state.tray.length; i++) {
-    if (state.tray[i] === state.targetType) n++;
   }
   return n;
 }
@@ -84,8 +82,9 @@ function candidateMoves(state) {
   return moves;
 }
 
-/** 打分：能立刻三消的最高，其次是凑到 2 张的，兜底选可见数量最多的类型 */
+/** 打分：目标牌不占槽位永远优先，其次能立刻三消的，再次凑到 2 张的，兜底选可见数量最多的类型 */
 function scoreMove(state, move) {
+  if (move.type === state.targetType) return 2000;
   const n = trayCount(state, move.type);
   if (n === 2) return 1000;
   if (n === 1) return 500 + visibleCount(state, move.type) * 2;
@@ -93,8 +92,8 @@ function scoreMove(state, move) {
 }
 
 /**
- * 执行一步「取牌 + 入槽 + 三消」
- * @returns {number} 本次消除张数，0 表示未消除
+ * 执行一步「取牌 + 收集 / 入槽 + 三消」
+ * @returns {number} 本次消除张数，0 表示未消除（目标牌收集不算消除）
  */
 function applyMove(state, move) {
   let type;
@@ -103,6 +102,12 @@ function applyMove(state, move) {
   } else {
     type = state.pool[move.index];
     state.pool[move.index] = null;
+  }
+
+  // 目标蔬菜直接进收集区，不占槽位
+  if (type === state.targetType) {
+    state.collected += 1;
+    return 0;
   }
 
   // 同类型聚拢：插到最后一张同类型牌之后
@@ -120,7 +125,6 @@ function applyMove(state, move) {
         removed++;
       }
     }
-    if (type === state.targetType) state.progress += CONFIG.GROUP_SIZE;
     return removed;
   }
   return 0;
@@ -138,19 +142,18 @@ function stateKey(state) {
   }
   key += '|';
   for (let t = 0; t < 8; t++) key += trayCount(state, t);
-  key += '|' + state.progress;
+  key += '|' + state.collected;
   return key;
 }
 
 function search(state, depth, memo) {
-  if (state.progress >= CONFIG.TARGET_GOAL) return true;
+  if (state.collected >= CONFIG.TARGET_GOAL) return true;
   if (depth >= MAX_STEPS) return false;
   if (memo.nodes > MAX_NODES) return false;
   memo.nodes++;
 
-  // 剩余目标牌凑不出够用的三消组，这条路径不可能通关
-  const groups = Math.floor(remainingTarget(state) / CONFIG.GROUP_SIZE);
-  if (state.progress + groups * CONFIG.GROUP_SIZE < CONFIG.TARGET_GOAL) return false;
+  // 剩余目标牌不够凑满收集目标，这条路径不可能通关
+  if (state.collected + remainingTarget(state) < CONFIG.TARGET_GOAL) return false;
 
   const key = stateKey(state);
   if (memo.seen.has(key)) return false;
@@ -161,9 +164,9 @@ function search(state, depth, memo) {
 
   for (let i = 0; i < moves.length; i++) {
     const next = cloneState(state);
-    const cleared = applyMove(next, moves[i]);
+    applyMove(next, moves[i]);
     // 槽位满 7 且没有消除 —— 该路径已死
-    if (next.tray.length >= CONFIG.TRAY_SIZE && cleared === 0) continue;
+    if (next.tray.length >= CONFIG.TRAY_SIZE) continue;
     if (search(next, depth + 1, memo)) return true;
   }
   return false;
@@ -173,11 +176,22 @@ function search(state, depth, memo) {
  * @param {number[][]} columns 7 列，索引 0 为顶张
  * @param {(number|null)[]} pool 21 张公开牌
  * @param {number} targetType 目标蔬菜索引
+ * @param {{kind:'col', col:number}|{kind:'pool', index:number}} [firstMove] 首点取牌，作为强制首步参与校验
  * @returns {{solved:boolean, nodes:number}}
  */
-function canSolve(columns, pool, targetType) {
+function canSolve(columns, pool, targetType, firstMove) {
   const memo = { nodes: 0, seen: new Set() };
-  const solved = search(createState(columns, pool, targetType), 0, memo);
+  const state = createState(columns, pool, targetType);
+  let depth = 0;
+
+  if (firstMove) {
+    applyMove(state, firstMove);
+    depth = 1;
+    // 首点就把槽位填满且没有消除，直接判不可解
+    if (state.tray.length >= CONFIG.TRAY_SIZE) return { solved: false, nodes: 0 };
+  }
+
+  const solved = search(state, depth, memo);
   return { solved, nodes: memo.nodes };
 }
 

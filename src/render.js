@@ -1,6 +1,6 @@
 /**
  * 分层绘制
- * M1 不含动画，按 board 状态整帧重绘：选菜界面 → 对局 → 弹窗
+ * M1 不含动画，按 board 状态整帧重绘：对局 → 弹窗
  */
 
 const { CONFIG, VEGETABLES } = require('./constants');
@@ -13,6 +13,7 @@ const COLORS = {
   cardBack: '#31483A', // 卡牌背面底色
   cardBackBorder: 'rgba(255, 255, 255, 0.10)', // 卡牌背面描边
   slotBorder: 'rgba(255, 255, 255, 0.22)', // 空位虚线描边
+  collectBg: 'rgba(255, 255, 255, 0.07)', // 收集区面板底色
   text: '#FFFFFF', // 主文字色
   textMuted: 'rgba(255, 255, 255, 0.55)', // 次要文字色
   panel: '#FFF8E8', // 弹窗面板底色
@@ -139,7 +140,7 @@ function drawTray(ctx, layout, board) {
   }
 }
 
-// 绘制顶部信息栏：标题、目标蔬菜与进度
+// 绘制顶部信息栏：标题、收集目标与收集进度
 function drawHud(ctx, layout, board) {
   const { hud } = layout;
 
@@ -151,58 +152,64 @@ function drawHud(ctx, layout, board) {
   ctx.font = 'bold 18px sans-serif';
   ctx.fillText('挖菜菜', hud.x, hud.y + 12);
 
+  ctx.fillStyle = COLORS.textMuted;
+  ctx.font = '12px sans-serif';
+
+  if (board.targetType < 0) {
+    ctx.fillText('点击任意蔬菜作为收集目标', hud.x, hud.y + 32);
+    return;
+  }
+
   ctx.font = '20px sans-serif';
   ctx.fillText(VEGETABLES[board.targetType].emoji, hud.x + 74, hud.y + 12);
 
-  ctx.fillStyle = COLORS.textMuted;
   ctx.font = '12px sans-serif';
-  ctx.fillText('进度 ' + board.progress + ' / ' + CONFIG.TARGET_GOAL, hud.x, hud.y + 32);
+  ctx.fillText('收集 ' + board.collected + ' / ' + CONFIG.TARGET_GOAL, hud.x, hud.y + 32);
 }
 
-// 选菜界面：6 种蔬菜可选，点击后开局
-function drawSelect(ctx, layout) {
-  drawBackground(ctx, layout);
+// 收集区：15 个格子展示已收集的目标蔬菜，未收集为虚线空位
+function drawCollect(ctx, layout, board) {
+  const area = layout.collect;
+  const hasTarget = board.targetType >= 0;
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  ctx.fillStyle = COLORS.collectBg;
+  roundRect(ctx, area.x, area.y, area.w, area.h, 10);
+  ctx.fill();
 
-  ctx.fillStyle = COLORS.text;
-  ctx.font = 'bold 20px sans-serif';
-  ctx.fillText('选择目标蔬菜', layout.W / 2, layout.hud.y + 46);
+  for (let i = 0; i < area.slots.length; i++) {
+    const rect = area.slots[i];
+    const radius = rect.w * 0.24;
 
-  ctx.fillStyle = COLORS.textMuted;
-  ctx.font = '12px sans-serif';
-  ctx.fillText('集齐 15 棵目标蔬菜即可通关', layout.W / 2, layout.hud.y + 74);
+    if (hasTarget && i < board.collected) {
+      ctx.fillStyle = COLORS.cardFace;
+      roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+      ctx.fill();
 
-  for (let i = 0; i < layout.pickerButtons.length && i < VEGETABLES.length; i++) {
-    const rect = layout.pickerButtons[i];
-    const veg = VEGETABLES[i];
-
-    ctx.fillStyle = COLORS.cardFace;
-    roundRect(ctx, rect.x, rect.y, rect.w, rect.h, rect.w * 0.14);
-    ctx.fill();
-    ctx.strokeStyle = COLORS.cardFaceBorder;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.font = Math.round(rect.h * 0.36) + 'px sans-serif';
-    ctx.fillText(veg.emoji, rect.x + rect.w / 2, rect.y + rect.h * 0.44);
-
-    ctx.fillStyle = COLORS.panelMuted;
-    ctx.font = '12px sans-serif';
-    ctx.fillText(veg.name, rect.x + rect.w / 2, rect.y + rect.h - 16);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = Math.round(Math.min(rect.w, rect.h) * 0.78) + 'px sans-serif';
+      ctx.fillText(
+        VEGETABLES[board.targetType].emoji,
+        rect.x + rect.w / 2,
+        rect.y + rect.h / 2,
+      );
+    } else {
+      ctx.setLineDash([2, 2]);
+      ctx.strokeStyle = COLORS.slotBorder;
+      ctx.lineWidth = 1;
+      roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
   }
-
-  ctx.fillStyle = COLORS.textMuted;
-  ctx.font = '12px sans-serif';
-  ctx.fillText('点击卡片开始', layout.W / 2, layout.tray.y + layout.cardH / 2);
 }
 
-// 对局绘制：背景 + 三区 + HUD
+// 对局绘制：背景 + 四区 + HUD
 function drawBoard(ctx, layout, board) {
   drawBackground(ctx, layout);
   drawYard(ctx, layout, board);
   drawPool(ctx, layout, board);
+  drawCollect(ctx, layout, board);
   drawTray(ctx, layout, board);
   drawHud(ctx, layout, board);
 }
@@ -263,4 +270,4 @@ function drawModal(ctx, layout, opts) {
   }
 }
 
-module.exports = { drawSelect, drawBoard, drawModal };
+module.exports = { drawBoard, drawModal };
