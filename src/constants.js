@@ -10,6 +10,11 @@ const VEGETABLES = [
   { key: 'corn', name: '玉米', emoji: '🌽' },
   { key: 'eggplant', name: '茄子', emoji: '🍆' },
   { key: 'pumpkin', name: '南瓜', emoji: '🎃' },
+  { key: 'mushroom', name: '蘑菇', emoji: '🍄' },
+  { key: 'pepper', name: '辣椒', emoji: '🌶️' },
+  { key: 'garlic', name: '大蒜', emoji: '🧄' },
+  { key: 'potato', name: '土豆', emoji: '🥔' },
+  { key: 'cucumber', name: '黄瓜', emoji: '🥒' },
 ];
 
 /** 三张同类消除，跨关卡保持一致 */
