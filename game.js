@@ -33,7 +33,7 @@ const { initRender, drawBoard, drawModal } = require('./src/render');
 const storage = require('./src/storage');
 const rng = require('./src/rng');
 const levels = require('./levels');
-const { createRewardedAd } = require('./src/ad');
+const ad = require('./src/ad');
 
 const sys = tt.getSystemInfoSync();
 const DPR = Math.min(sys.pixelRatio || 1, 2);
@@ -72,8 +72,9 @@ let layout = buildLayout(currentLevel);
 const anim = createAnimator();
 const save = storage.load();
 
-// 激励视频广告：启动即预加载，复活时直接 show()
-const rewardedAd = createRewardedAd();
+// 激励视频广告管理器：多场景实例，启动时自动预加载所有已注册场景
+// 当前只用 revive 场景，后续扩展（daily-double / unlock-level 等）只需在 ad.js 的 SCENE_AD_IDS 加一行
+const reviveAd = ad.get('revive');
 
 // 进游戏直接铺当前关卡牌局，收集目标由首次点击的蔬菜决定
 let board = createBoard(undefined, currentLevel);
@@ -279,25 +280,26 @@ function handleTap(px, py) {
     } else if (index === 1) {
       // 看广告 → 退回槽位卡牌继续；ad.show() reject 时不做任何状态变更
       const cards = board.tray.map((card, slot) => ({ card, slot }));
-      if (rewardedAd._broken) {
+      if (reviveAd && reviveAd._broken) {
         // 广告位未配置 / SDK 未初始化：兜底直接退回，让玩家先能玩
         playReviveReturn(cards);
       } else {
-        rewardedAd.show().then(
+        ad.show('revive').then(
           function () { playReviveReturn(cards); },
           function (reason) {
-            // reason: 'closed' | 'notReady' | 'errored'
+            // reason: 'closed' | 'notReady' | 'errored' | 'busy' | 'unknown'
+            const isStub = reviveAd && reviveAd._stub;
             notice = {
               title: reason === 'closed' ? '广告未看完' : '广告暂不可用',
               lines: [
                 reason === 'closed'
                   ? '完整看完视频才能继续本局'
-                  : (rewardedAd._stub ? '广告位 ID 待接入，先手动收回卡牌' : '请稍后再试'),
-                rewardedAd._stub ? '（当前为 Node / 占位状态）' : '',
+                  : (isStub ? '广告位 ID 待接入，先手动收回卡牌' : '请稍后再试'),
+                isStub ? '（当前为 Node / 占位状态）' : '',
               ].filter(Boolean),
             };
             // stub 状态让玩家手动退回也能继续，避免卡死
-            if (rewardedAd._stub) playReviveReturn(cards);
+            if (isStub) playReviveReturn(cards);
           },
         );
       }
@@ -350,7 +352,7 @@ function loop(now) {
   } else if (board.status === 'reviving') {
     drawModal(ctx, layout, {
       title: '槽位已满',
-      lines: rewardedAd._stub
+      lines: reviveAd && reviveAd._stub
         ? ['当前为开发调试状态', '广告位 ID 待接入，点"看广告继续"会直接退回']
         : ['看一段视频，可继续本局', '完整看完视频即自动退回槽位卡牌'],
       buttons: ['放弃本局', '看广告继续'],
