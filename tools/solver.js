@@ -1,14 +1,14 @@
 /**
  * 可解性求解器（收集玩法）
  * 目标蔬菜点击后直接进入收集区，不占槽位；其余蔬菜进槽位，三张同类消除
- * 状态结构与 src/board.js 内部一致：columns 为 7 列，索引 0 为顶张；pool 取走后置 null
+ * 状态结构与 src/board.js 内部一致：columns 为 columns 列，索引 0 为顶张；pool 取走后置 null
  * 纯逻辑、不依赖 tt，首点补暗牌校验与 Node 批量校验共用同一份实现
  */
 
-const { CONFIG } = require('../src/constants');
+const { GROUP_SIZE } = require('../src/constants');
 
-const MAX_STEPS = 80; // 单局最多取牌步数，63 张牌留出余量
-const MAX_NODES = 20000; // 搜索节点上限，超出后保守判为不可解并重试
+const MAX_STEPS = 120; // 单局最多取牌步数（留足余量，关卡越深越宽松）
+const MAX_NODES = 50000; // 搜索节点上限
 
 /** 复制一份可安全推演的牌局状态 */
 function createState(columns, pool, targetType) {
@@ -100,7 +100,8 @@ function scoreMove(state, move) {
  * 执行一步「取牌 + 收集 / 入槽 + 三消」
  * @returns {number} 本次消除张数，0 表示未消除（目标牌收集不算消除）
  */
-function applyMove(state, move) {
+function applyMove(state, move, cfg) {
+  const gSize = (cfg && cfg.groupSize) || GROUP_SIZE;
   let type;
   if (move.kind === 'col') {
     type = state.columns[move.col].splice(move.index || 0, 1)[0];
@@ -122,9 +123,9 @@ function applyMove(state, move) {
   }
   state.tray.splice(at, 0, type);
 
-  if (trayCount(state, type) >= CONFIG.GROUP_SIZE) {
+  if (trayCount(state, type) >= gSize) {
     let removed = 0;
-    for (let i = state.tray.length - 1; i >= 0 && removed < CONFIG.GROUP_SIZE; i--) {
+    for (let i = state.tray.length - 1; i >= 0 && removed < gSize; i--) {
       if (state.tray[i] === type) {
         state.tray.splice(i, 1);
         removed++;
@@ -151,14 +152,14 @@ function stateKey(state) {
   return key;
 }
 
-function search(state, depth, memo) {
-  if (state.collected >= CONFIG.TARGET_GOAL) return true;
+function search(state, depth, memo, cfg) {
+  if (state.collected >= cfg.targetGoal) return true;
   if (depth >= MAX_STEPS) return false;
   if (memo.nodes > MAX_NODES) return false;
   memo.nodes++;
 
   // 剩余目标牌不够凑满收集目标，这条路径不可能通关
-  if (state.collected + remainingTarget(state) < CONFIG.TARGET_GOAL) return false;
+  if (state.collected + remainingTarget(state) < cfg.targetGoal) return false;
 
   const key = stateKey(state);
   if (memo.seen.has(key)) return false;
@@ -169,34 +170,36 @@ function search(state, depth, memo) {
 
   for (let i = 0; i < moves.length; i++) {
     const next = cloneState(state);
-    applyMove(next, moves[i]);
-    // 槽位满 7 且没有消除 —— 该路径已死
-    if (next.tray.length >= CONFIG.TRAY_SIZE) continue;
-    if (search(next, depth + 1, memo)) return true;
+    applyMove(next, moves[i], cfg);
+    // 槽位满 traySize 且没有消除 —— 该路径已死
+    if (next.tray.length >= cfg.traySize) continue;
+    if (search(next, depth + 1, memo, cfg)) return true;
   }
   return false;
 }
 
 /**
- * @param {number[][]} columns 7 列，索引 0 为顶张
- * @param {(number|null)[]} pool 21 张公开牌
+ * @param {number[][]} columns columns 列，索引 0 为顶张
+ * @param {(number|null)[]} pool poolCount 张公开牌
  * @param {number} targetType 目标蔬菜索引
  * @param {{kind:'col', col:number, index?:number}|{kind:'pool', index:number}} [firstMove] 首点取牌，作为强制首步参与校验
+ * @param {object} cfg 关卡配置
  * @returns {{solved:boolean, nodes:number}}
  */
-function canSolve(columns, pool, targetType, firstMove) {
+function canSolve(columns, pool, targetType, firstMove, cfg) {
+  const config = cfg || require('../levels').LEVELS[0];
   const memo = { nodes: 0, seen: new Set() };
   const state = createState(columns, pool, targetType);
   let depth = 0;
 
   if (firstMove) {
-    applyMove(state, firstMove);
+    applyMove(state, firstMove, config);
     depth = 1;
     // 首点就把槽位填满且没有消除，直接判不可解
-    if (state.tray.length >= CONFIG.TRAY_SIZE) return { solved: false, nodes: 0 };
+    if (state.tray.length >= config.traySize) return { solved: false, nodes: 0 };
   }
 
-  const solved = search(state, depth, memo);
+  const solved = search(state, depth, memo, config);
   return { solved, nodes: memo.nodes };
 }
 

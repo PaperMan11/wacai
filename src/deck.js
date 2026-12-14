@@ -1,15 +1,14 @@
 /**
  * 发牌
- * 1. 预发牌：按 15/12/12/9/9/6 随机配给 6 种蔬菜，洗牌后铺满 7 列 × 6 张 + 21 张池
- * 2. 首点补牌：首点确定收集目标后，保持可见牌不变、只重排 35 张背面牌，
- *    保证目标蔬菜恰好 15 张、其余蔬菜张数均为 3 的倍数，并用求解器校验可解
+ * 1. 预发牌：按目标数量 + 其余蔬菜张数随机配给，洗牌后铺满 columns × columnDepth 层 + poolCount 池
+ * 2. 首点补牌：首点确定收集目标后，保持可见牌不变、只重排背面牌，
+ *    保证目标蔬菜恰好 targetCount 张、其余蔬菜张数均为 groupSize 的倍数，并用求解器校验可解
  */
 
-const { CONFIG, VEGETABLES } = require('./constants');
+const { VEGETABLES, GROUP_SIZE } = require('./constants');
 const solver = require('../tools/solver');
 
 const MAX_COMPOSE_ATTEMPTS = 100; // 首点补暗牌最多重排次数
-const TOTAL_SLOTS = CONFIG.COLUMNS * CONFIG.COLUMN_DEPTH + CONFIG.POOL_COUNT; // 63 个牌位
 
 function shuffle(list, rand) {
   for (let i = list.length - 1; i > 0; i--) {
@@ -21,17 +20,17 @@ function shuffle(list, rand) {
   return list;
 }
 
-/** 洗好的类型序列切成「7 列 × 6 张」+「21 张池」 */
-function splitCards(types) {
+/** 洗好的类型序列切成「columns × columnDepth 层」+「poolCount 池」 */
+function splitCards(types, cfg) {
   const columns = [];
   let k = 0;
-  for (let c = 0; c < CONFIG.COLUMNS; c++) {
+  for (let c = 0; c < cfg.columns; c++) {
     const column = [];
-    for (let d = 0; d < CONFIG.COLUMN_DEPTH; d++) column.push(types[k++]);
+    for (let d = 0; d < cfg.columnDepth; d++) column.push(types[k++]);
     columns.push(column);
   }
   const pool = [];
-  for (let i = 0; i < CONFIG.POOL_COUNT; i++) pool.push(types[k++]);
+  for (let i = 0; i < cfg.poolCount; i++) pool.push(types[k++]);
   return { columns, pool };
 }
 
@@ -39,16 +38,18 @@ function splitCards(types) {
  * 预发牌：首点前展示的牌面
  * 此时还不知道收集目标，按数量表随机配给后直接铺开，不做可解校验
  * @param {() => number} [rand] 随机源，便于单测固定种子
+ * @param {object} cfg 关卡配置
  */
-function dealPreview(rand) {
+function dealPreview(rand, cfg) {
+  const config = cfg || require('../levels').LEVELS[0];
   const random = rand || Math.random;
-  const quotas = shuffle([CONFIG.TARGET_COUNT].concat(CONFIG.OTHER_COUNTS), random);
+  const quotas = shuffle([config.targetCount].concat(config.otherCounts), random);
   const types = [];
   for (let t = 0; t < VEGETABLES.length; t++) {
     for (let i = 0; i < quotas[t]; i++) types.push(t);
   }
   shuffle(types, random);
-  return splitCards(types);
+  return splitCards(types, config);
 }
 
 /** 可见牌统计：每列只有顶张（索引 0）可见，池中非空位全部可见 */
@@ -65,23 +66,25 @@ function countVisible(columns, pool) {
 
 /**
  * 按可见张数分配每种蔬菜的总张数
- * 目标蔬菜固定 15 张；其余每种不少于已可见张数且必须是 3 的倍数，余量按可见张数从多到少摊分
- * @returns {number[]} 每种蔬菜的总张数，合计恒为 63
+ * 目标蔬菜固定 targetCount 张；其余每种不少于已可见张数且必须是 groupSize 的倍数，余量按可见张数从多到少摊分
+ * @returns {number[]} 每种蔬菜的总张数，合计恒为 columns*columnDepth+poolCount
  */
-function allocateQuotas(visible, targetType) {
+function allocateQuotas(visible, targetType, cfg) {
+  const gSize = cfg.groupSize || GROUP_SIZE;
   const quotas = new Array(VEGETABLES.length).fill(0);
-  quotas[targetType] = CONFIG.TARGET_COUNT;
+  quotas[targetType] = cfg.targetCount;
 
   const others = [];
-  let used = CONFIG.TARGET_COUNT;
+  let used = cfg.targetCount;
   for (let t = 0; t < VEGETABLES.length; t++) {
     if (t === targetType) continue;
     others.push(t);
-    quotas[t] = Math.max(CONFIG.GROUP_SIZE, Math.ceil(visible[t] / CONFIG.GROUP_SIZE) * CONFIG.GROUP_SIZE);
+    quotas[t] = Math.max(gSize, Math.ceil(visible[t] / gSize) * gSize);
     used += quotas[t];
   }
 
-  let leftover = TOTAL_SLOTS - used;
+  const slots = cfg.columns * cfg.columnDepth + cfg.poolCount;
+  let leftover = slots - used;
   if (leftover < 0) {
     console.warn('[deck] 可见牌过多，无法凑出合法配额');
     return quotas;
@@ -89,9 +92,9 @@ function allocateQuotas(visible, targetType) {
 
   const order = others.slice().sort((a, b) => visible[b] - visible[a]);
   let i = 0;
-  while (leftover >= CONFIG.GROUP_SIZE) {
-    quotas[order[i % order.length]] += CONFIG.GROUP_SIZE;
-    leftover -= CONFIG.GROUP_SIZE;
+  while (leftover >= gSize) {
+    quotas[order[i % order.length]] += gSize;
+    leftover -= gSize;
     i++;
   }
   return quotas;
@@ -100,17 +103,19 @@ function allocateQuotas(visible, targetType) {
 /**
  * 首点补牌：可见牌原样保留，只把背面牌按配额重排
  * 锚点 = 每列顶张 + 池牌 + 首点那张牌（若是覆盖牌）
- * @param {number[][]} columns 当前 7 列，索引 0 为顶张（可见）
- * @param {(number|null)[]} pool 当前 21 张池牌（全部可见）
+ * @param {number[][]} columns 当前 columns 列，索引 0 为顶张（可见）
+ * @param {(number|null)[]} pool 当前 poolCount 张池牌（全部可见）
  * @param {number} targetType 首点确定的收集目标
  * @param {{kind:'col', col:number, index?:number}|{kind:'pool', index:number}} firstMove 首点取牌，参与可解校验
  * @param {() => number} [rand] 随机源
+ * @param {object} cfg 关卡配置
  * @returns {{columns:number[][], pool:number[], quotas:number[], attempts:number, solved:boolean}}
  */
-function composeHidden(columns, pool, targetType, firstMove, rand) {
+function composeHidden(columns, pool, targetType, firstMove, rand, cfg) {
+  const config = cfg || require('../levels').LEVELS[0];
   const random = rand || Math.random;
   const visible = countVisible(columns, pool);
-  const quotas = allocateQuotas(visible, targetType);
+  const quotas = allocateQuotas(visible, targetType, config);
 
   // 锚点类型计数：顶张 + 池牌 + 首点那张覆盖牌
   // 锚点 = 不参与重排、类型必须保持不变的牌
@@ -123,14 +128,12 @@ function composeHidden(columns, pool, targetType, firstMove, rand) {
   }
   // 首点若是覆盖牌（index > 0），也要保持原位不参与重排
   let firstMoveIsAnchor = false;
-  let firstMoveAnchorType = -1;
   if (firstMove && firstMove.kind === 'col') {
     const col = firstMove.col;
     const index = firstMove.index || 0;
     if (columns[col] && index > 0 && index < columns[col].length) {
       firstMoveIsAnchor = true;
-      firstMoveAnchorType = columns[col][index];
-      anchorTypes[firstMoveAnchorType]++;
+      anchorTypes[columns[col][index]]++;
     }
   }
 
@@ -141,8 +144,8 @@ function composeHidden(columns, pool, targetType, firstMove, rand) {
     for (let i = 0; i < Math.max(0, need); i++) hidden.push(t);
   }
 
-  // 真正需要填暗牌的位置数 = 35 个暗牌位 - 首点锚点占用位
-  const hiddenSlots = TOTAL_SLOTS - CONFIG.COLUMNS - CONFIG.POOL_COUNT - (firstMoveIsAnchor ? 1 : 0);
+  // 真正需要填暗牌的位置数 = columnDepth-1 的层 * 有顶张的列 + (firstMove 占一位)
+  const hiddenSlots = (config.columnDepth - 1) * config.columns - (firstMoveIsAnchor ? 1 : 0);
   if (hidden.length !== hiddenSlots) {
     console.warn(
       '[deck] 暗牌 ' + hidden.length + ' 张与空位 ' + hiddenSlots + ' 个不一致（anchorIsCover=' +
@@ -158,7 +161,7 @@ function composeHidden(columns, pool, targetType, firstMove, rand) {
     const next = columns.map((column, c) => {
       if (!column.length) return [];
       const filled = [column[0]]; // 顶张锚点保持
-      for (let d = 1; d < CONFIG.COLUMN_DEPTH; d++) {
+      for (let d = 1; d < config.columnDepth; d++) {
         const isFirstMoveSpot =
           firstMoveIsAnchor && firstMove.col === c && d === (firstMove.index || 0);
         if (isFirstMoveSpot) {
@@ -170,7 +173,7 @@ function composeHidden(columns, pool, targetType, firstMove, rand) {
       return filled;
     });
 
-    const solved = solver.canSolve(next, pool, targetType, firstMove).solved;
+    const solved = solver.canSolve(next, pool, targetType, firstMove, config).solved;
     last = { columns: next, pool, quotas, attempts: attempt, solved };
     if (solved) return last;
   }

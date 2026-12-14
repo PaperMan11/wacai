@@ -3,10 +3,11 @@
  * M1：完整对局闭环（首点定目标 → 取牌 / 收集 → 三消 → 胜负 → 复活）
  * M2：飞牌 / 消除 / 翻面 / 收集弹跳动画 + 输入锁
  * M3：本地存档（统计 / 每日成绩）与按日期种子的每日挑战
+ * M4：多关卡系统（关卡配置独立在 levels/ 目录）
  * 文档：docs/开发文档.md
  */
 
-const { CONFIG, VEGETABLES } = require('./src/constants');
+const { VEGETABLES } = require('./src/constants');
 const { computeLayout } = require('./src/layout');
 const {
   createBoard,
@@ -31,6 +32,7 @@ const {
 const { initRender, drawBoard, drawModal } = require('./src/render');
 const storage = require('./src/storage');
 const rng = require('./src/rng');
+const levels = require('./levels');
 
 const sys = tt.getSystemInfoSync();
 const DPR = Math.min(sys.pixelRatio || 1, 2);
@@ -58,12 +60,19 @@ function getCapsuleRect() {
   return null;
 }
 
-const layout = computeLayout(W, H, sys.safeArea, getCapsuleRect());
+// ============ 关卡管理 ============
+let currentLevel = levels.LEVELS[0]; // 默认从 Level 1 开始
+
+function buildLayout(levelConfig) {
+  return computeLayout(W, H, sys.safeArea, getCapsuleRect(), levelConfig);
+}
+
+let layout = buildLayout(currentLevel);
 const anim = createAnimator();
 const save = storage.load();
 
-// 进游戏直接铺经典牌局，收集目标由首次点击的蔬菜决定
-let board = createBoard();
+// 进游戏直接铺当前关卡牌局，收集目标由首次点击的蔬菜决定
+let board = createBoard(undefined, currentLevel);
 let mode = 'classic'; // classic | daily
 let dailyDate = '';
 let dailyBaseSeed = 0;
@@ -78,10 +87,22 @@ function resetAnim() {
   anim.busy = false;
 }
 
-function startBoard(rand) {
-  board = createBoard(rand);
+/** 开新局：可选切关卡 */
+function startBoard(rand, levelConfig) {
+  if (levelConfig && levelConfig.id !== currentLevel.id) {
+    currentLevel = levelConfig;
+    layout = buildLayout(currentLevel);
+  }
+  board = createBoard(rand, currentLevel);
   recorded = false;
   resetAnim();
+}
+
+/** 切到下一关（循环） */
+function goNextLevel() {
+  const next = levels.nextLevel(currentLevel.id);
+  startBoard(undefined, next);
+  mode = 'classic';
 }
 
 /** 每日挑战：按钮文案随当日状态变化 */
@@ -90,7 +111,7 @@ function dailyLabel() {
   if (mode === 'daily') return '今日挑战中';
   const entry = storage.dailyFor(save, today);
   if (!entry) return '每日挑战';
-  return entry.won ? '今日通关' : '今日 ' + entry.collected + '/' + CONFIG.TARGET_GOAL;
+  return entry.won ? '今日通关' : '今日 ' + entry.collected + '/' + currentLevel.targetGoal;
 }
 
 /** 开始今日挑战；当天已挑战过则弹提示 */
@@ -100,7 +121,7 @@ function startDaily() {
   if (entry) {
     notice = {
       title: entry.won ? '今日已通关' : '今日挑战完成',
-      lines: ['收集 ' + entry.collected + ' / ' + CONFIG.TARGET_GOAL, '明天再来挑战新牌局'],
+      lines: ['收集 ' + entry.collected + ' / ' + currentLevel.targetGoal, '明天再来挑战新牌局'],
     };
     return;
   }
@@ -115,7 +136,7 @@ function dailyComposeRand(hit) {
   if (mode !== 'daily') return undefined;
   const pickKey =
     hit.kind === 'col'
-      ? hit.col * CONFIG.COLUMN_DEPTH + (hit.index || 0)
+      ? hit.col * currentLevel.columnDepth + (hit.index || 0)
       : 100 + hit.index;
   return rng.createRng((dailyBaseSeed + (pickKey + 1) * 7919) >>> 0);
 }
@@ -134,8 +155,8 @@ function recordIfNeeded() {
 /** 命中结果对应的卡牌矩形（列内按被点中的那一张算） */
 function hitRect(hit) {
   if (hit.kind === 'col') {
-    const depth = CONFIG.COLUMN_DEPTH - 1 - (hit.index || 0);
-    return layout.yardCards[hit.col * CONFIG.COLUMN_DEPTH + depth];
+    const depth = currentLevel.columnDepth - 1 - (hit.index || 0);
+    return layout.yardCards[hit.col * currentLevel.columnDepth + depth];
   }
   return layout.poolCards[hit.index];
 }
@@ -214,7 +235,7 @@ function playReviveReturn(cards) {
     if (item.card.zone === 0) {
       const column = board.columns[item.card.col];
       const at = Math.min(item.card.index || 0, column.length - 1);
-      to = layout.yardCards[item.card.col * CONFIG.COLUMN_DEPTH + (CONFIG.COLUMN_DEPTH - 1 - at)];
+      to = layout.yardCards[item.card.col * currentLevel.columnDepth + (currentLevel.columnDepth - 1 - at)];
     } else {
       to = layout.poolCards[item.card.poolIndex];
     }
@@ -259,10 +280,25 @@ function handleTap(px, py) {
     return;
   }
 
-  // win / lose 结算：点击主按钮回到经典模式新局
-  if (hitModalButton(layout, px, py, true) === 0) {
-    mode = 'classic';
-    startBoard();
+  // win / lose 结算
+  if (board.status === 'win') {
+    // 胜利弹窗是双按钮：再来一局 / 下一关
+    const idx = hitModalButton(layout, px, py, false);
+    if (idx === 0) {
+      mode = 'classic';
+      startBoard();
+    } else if (idx === 1) {
+      goNextLevel();
+    }
+    return;
+  }
+  if (board.status === 'lose') {
+    // 失败弹窗是单按钮
+    if (hitModalButton(layout, px, py, true) === 0) {
+      mode = 'classic';
+      startBoard();
+    }
+    return;
   }
 }
 
@@ -289,23 +325,24 @@ function loop(now) {
   } else if (board.status === 'reviving') {
     drawModal(ctx, layout, {
       title: '槽位已满',
-      lines: ['收回槽位卡牌可继续本局', 'M1 以普通弹窗占位，M4 接入激励视频'],
+      lines: ['收回槽位卡牌可继续本局', 'M4 接入激励视频后替换此占位'],
       buttons: ['放弃本局', '收回卡牌'],
     });
   } else if (board.status === 'win') {
     drawModal(ctx, layout, {
       title: '通关！',
       lines: [
-        '目标 ' + VEGETABLES[board.targetType].emoji + ' 已收集 ' + CONFIG.TARGET_GOAL + ' 棵',
-        mode === 'daily' ? '今日挑战完成' : '最佳收集 ' + save.stats.bestCollected + ' / ' + CONFIG.TARGET_GOAL,
+        currentLevel.name + ' 已通关',
+        '目标 ' + VEGETABLES[board.targetType].emoji + ' 收集 ' + board.collected + ' / ' + currentLevel.targetGoal,
+        mode === 'daily' ? '今日挑战完成' : '最佳收集 ' + save.stats.bestCollected + ' / ' + currentLevel.targetGoal,
       ],
-      primary: mode === 'daily' ? '返回经典' : '再来一局',
+      buttons: ['再来一局', '下一关'],
     });
   } else if (board.status === 'lose') {
     drawModal(ctx, layout, {
       title: '本局失败',
       lines: [
-        '已收集 ' + board.collected + ' / ' + CONFIG.TARGET_GOAL,
+        currentLevel.name + ' 已收集 ' + board.collected + ' / ' + currentLevel.targetGoal,
         mode === 'daily' ? '今日挑战已用完，明天再来' : '换一种目标蔬菜再试试',
       ],
       primary: mode === 'daily' ? '返回经典' : '再来一局',
@@ -323,7 +360,9 @@ tt.onShow(() => {
 });
 
 console.log(
-  '[挖菜菜] M3 启动 cardW=' +
+  '[挖菜菜] M4 启动 level=' +
+    currentLevel.id +
+    ' cardW=' +
     layout.cardW.toFixed(1) +
     ' daily=' +
     rng.dateKey() +

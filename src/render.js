@@ -4,7 +4,7 @@
  * 牌面按卡牌尺寸预渲染到离屏 canvas，主循环只做 drawImage
  */
 
-const { CONFIG, VEGETABLES } = require('./constants');
+const { VEGETABLES } = require('./constants');
 const { FLIP_DURATION, easeOutCubic } = require('./anim');
 
 const COLORS = {
@@ -177,14 +177,15 @@ function drawSlotBox(ctx, rect) {
 
 // 绘制上半区牌堆：索引 0 为顶张，渲染在最底层位置并完整压在最上层，其余露出牌背边带
 function drawYard(ctx, layout, board, anim) {
-  for (let c = 0; c < CONFIG.COLUMNS; c++) {
+  const cfg = layout.config;
+  for (let c = 0; c < cfg.columns; c++) {
     const column = board.columns[c];
     const flipT = anim ? anim.flips[c] : undefined;
 
     // 从最浅一层画到顶张：顶张最后画，完整压在最上层
     for (let i = column.length - 1; i >= 0; i--) {
-      const depth = CONFIG.COLUMN_DEPTH - 1 - i;
-      const rect = layout.yardCards[c * CONFIG.COLUMN_DEPTH + depth];
+      const depth = cfg.columnDepth - 1 - i;
+      const rect = layout.yardCards[c * cfg.columnDepth + depth];
 
       if (i === 0 && flipT !== undefined) {
         // 翻面：前半段牌背压扁，后半段正面展开
@@ -350,7 +351,8 @@ function drawHud(ctx, layout, board, dailyLabel) {
 
   // 收集进度条
   const bar = hud.bar;
-  const ratio = Math.min(1, board.collected / CONFIG.TARGET_GOAL);
+  const goal = layout.config.targetGoal;
+  const ratio = Math.min(1, board.collected / goal);
   ctx.fillStyle = COLORS.barTrack;
   roundRect(ctx, bar.x, bar.y, bar.w, bar.h, bar.h / 2);
   ctx.fill();
@@ -363,7 +365,7 @@ function drawHud(ctx, layout, board, dailyLabel) {
 
   ctx.fillStyle = COLORS.textMuted;
   ctx.font = '11px sans-serif';
-  ctx.fillText(board.collected + ' / ' + CONFIG.TARGET_GOAL, bar.x + bar.w + 8, bar.y + bar.h / 2);
+  ctx.fillText(board.collected + ' / ' + goal, bar.x + bar.w + 8, bar.y + bar.h / 2);
 }
 
 // 对局绘制：背景 + 四区 + 飞牌 + HUD

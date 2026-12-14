@@ -3,8 +3,6 @@
  * 绘制顺序决定层级，命中必须反向查找：先判压在最上层的顶张，再判池牌
  */
 
-const { CONFIG } = require('./constants');
-
 function pointInRect(px, py, rect) {
   return px >= rect.x && px <= rect.x + rect.w && py >= rect.y && py <= rect.y + rect.h;
 }
@@ -15,10 +13,11 @@ function pointInRect(px, py, rect) {
  * @returns {{kind:'col', col:number, index:number}|{kind:'pool', index:number}|null}
  */
 function hitBoard(layout, board, px, py) {
-  for (let c = 0; c < CONFIG.COLUMNS; c++) {
+  const cfg = layout.config;
+  for (let c = 0; c < cfg.columns; c++) {
     const column = board.columns[c];
     for (let i = 0; i < column.length; i++) {
-      const rect = layout.yardCards[c * CONFIG.COLUMN_DEPTH + (CONFIG.COLUMN_DEPTH - 1 - i)];
+      const rect = layout.yardCards[c * cfg.columnDepth + (cfg.columnDepth - 1 - i)];
       if (pointInRect(px, py, rect)) return { kind: 'col', col: c, index: i };
     }
   }

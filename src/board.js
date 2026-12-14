@@ -2,18 +2,22 @@
  * 牌局状态与规则（纯逻辑，不依赖 tt）
  * columns 存蔬菜索引数组，索引 0 为顶张；pool 取走后置 null 占位
  * 目标蔬菜由首次点击决定，点击后直接进入收集区、不占槽位；其余蔬菜进槽位，三张同类消除
+ * 关卡参数挂在 board.config 上，由 createBoard 传入
  */
 
-const { CONFIG } = require('./constants');
+const { GROUP_SIZE } = require('./constants');
 const { dealPreview, composeHidden } = require('./deck');
 
 /**
  * 开一局：先发一副看不到目标的牌，收集目标等首点确定
  * @param {() => number} [rand] 随机源
+ * @param {object} levelConfig 关卡配置（columns/columnDepth/poolCount/traySize/targetGoal/targetCount/otherCounts/groupSize）
  */
-function createBoard(rand) {
-  const dealt = dealPreview(rand);
+function createBoard(rand, levelConfig) {
+  const cfg = levelConfig || require('../levels').LEVELS[0];
+  const dealt = dealPreview(rand, cfg);
   return {
+    config: cfg,
     targetType: -1, // -1 表示尚未确定收集目标
     columns: dealt.columns,
     pool: dealt.pool,
@@ -25,14 +29,14 @@ function createBoard(rand) {
 }
 
 /**
- * 首点确定收集目标：按可见牌重排背面牌，保证目标蔬菜 15 张且整局可解
+ * 首点确定收集目标：按可见牌重排背面牌，保证目标蔬菜 targetCount 张且整局可解
  * @param {number} type 首点蔬菜索引
  * @param {{kind:'col', col:number, index?:number}|{kind:'pool', index:number}} firstMove 首点取牌
  * @param {() => number} [rand] 每日挑战用固定随机源，保证同一首点得到同一副牌
  */
 function setTarget(board, type, firstMove, rand) {
   if (board.targetType >= 0) return board.targetType;
-  const composed = composeHidden(board.columns, board.pool, type, firstMove, rand);
+  const composed = composeHidden(board.columns, board.pool, type, firstMove, rand, board.config);
   board.columns = composed.columns;
   board.pool = composed.pool;
   board.targetType = type;
@@ -51,7 +55,7 @@ function hasCardsLeft(board) {
 
 /** 当前是否允许再取牌：仅对局中且槽位未满 */
 function canTake(board) {
-  return board.status === 'playing' && board.tray.length < CONFIG.TRAY_SIZE;
+  return board.status === 'playing' && board.tray.length < board.config.traySize;
 }
 
 /**
@@ -82,6 +86,7 @@ function takePool(board, index) {
  * @returns {{at:number, clearIndices:number[]}} at 为插入位置（槽位下标）
  */
 function insertTray(board, card) {
+  const cfg = board.config;
   let at = board.tray.length;
   for (let i = 0; i < board.tray.length; i++) {
     if (board.tray[i].type === card.type) at = i + 1;
@@ -89,12 +94,13 @@ function insertTray(board, card) {
   board.tray.splice(at, 0, card);
 
   const clearIndices = [];
-  for (let i = board.tray.length - 1; i >= 0 && clearIndices.length < CONFIG.GROUP_SIZE; i--) {
+  const gSize = cfg.groupSize || GROUP_SIZE;
+  for (let i = board.tray.length - 1; i >= 0 && clearIndices.length < gSize; i--) {
     if (board.tray[i].type === card.type) clearIndices.unshift(i);
   }
   return {
     at,
-    clearIndices: clearIndices.length === CONFIG.GROUP_SIZE ? clearIndices : [],
+    clearIndices: clearIndices.length === gSize ? clearIndices : [],
   };
 }
 
@@ -130,9 +136,9 @@ function placeCard(board, card) {
 /** 每次取牌后重算胜负：收集满 → 满槽复活/失败 → 无牌可取失败 */
 function settle(board) {
   if (board.status === 'win' || board.status === 'lose') return board.status;
-  if (board.collected >= CONFIG.TARGET_GOAL) {
+  if (board.collected >= board.config.targetGoal) {
     board.status = 'win';
-  } else if (board.tray.length >= CONFIG.TRAY_SIZE) {
+  } else if (board.tray.length >= board.config.traySize) {
     board.status = board.revived ? 'lose' : 'reviving';
   } else if (!hasCardsLeft(board)) {
     board.status = 'lose';

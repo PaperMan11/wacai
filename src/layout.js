@@ -1,10 +1,8 @@
 /**
  * 四区几何计算
- * 输入屏幕宽高与安全区，输出上半区、下半区、收集区、槽位区所有卡牌的像素矩形
+ * 输入屏幕宽高、安全区与关卡配置，输出上半区、下半区、收集区、槽位区所有卡牌的像素矩形
  * 纯函数，不依赖 tt，可在 Node 环境直接跑校验
  */
-
-const { CONFIG } = require('./constants');
 
 const MARGIN = 16; // 左右安全边距
 const MIN_GAP = 6; // 列间距下限
@@ -27,20 +25,21 @@ const CAPSULE_RIGHT = 7; // 兜底胶囊右边距
  * @param {number} W 屏幕逻辑宽
  * @param {number} H 屏幕逻辑高
  * @param {{top:number, bottom:number, left:number, right:number}} safeArea
- * @param {{left:number, top:number, width:number, height:number}} [capsule] 系统胶囊按钮矩形，
- *   用于把每日挑战按钮排进胶囊左侧，避免遮挡；缺省时按标准胶囊尺寸兜底
+ * @param {{left:number, top:number, width:number, height:number}} [capsule] 系统胶囊按钮矩形
+ * @param {object} cfg 关卡配置（columns/columnDepth/poolCount/traySize/targetGoal）
  */
-function computeLayout(W, H, safeArea, capsule) {
+function computeLayout(W, H, safeArea, capsule, cfg) {
+  const config = cfg || require('../levels').LEVELS[0];
   const safeTop = (safeArea && safeArea.top) || 0;
   const safeBottomEdge =
     safeArea && typeof safeArea.bottom === 'number' ? safeArea.bottom : H;
   const safeBottom = Math.max(0, H - safeBottomEdge);
 
-  const poolRows = Math.ceil(CONFIG.POOL_COUNT / CONFIG.COLUMNS);
+  const poolRows = Math.ceil(config.poolCount / config.columns);
 
   // 卡宽先由宽度约束推导
   const gap = Math.min(MAX_GAP, Math.max(MIN_GAP, Math.round(W * 0.018)));
-  let cardW = (W - 2 * MARGIN - (CONFIG.COLUMNS - 1) * gap) / CONFIG.COLUMNS;
+  let cardW = (W - 2 * MARGIN - (config.columns - 1) * gap) / config.columns;
   let cardH = cardW * CARD_RATIO;
 
   // 收集区高度随卡宽缩放，取整数避免亚像素
@@ -51,7 +50,7 @@ function computeLayout(W, H, safeArea, capsule) {
   const bottomLimit = H - safeBottom - BOTTOM_PAD;
   const availableH = bottomLimit - top;
   const fixedVertical =
-    (CONFIG.COLUMN_DEPTH - 1) * STACK_OFFSET + (poolRows - 1) * POOL_ROW_GAP;
+    (config.columnDepth - 1) * STACK_OFFSET + (poolRows - 1) * POOL_ROW_GAP;
   const maxCardH =
     (availableH - fixedVertical - collectH - SECTION_GAP_MIN * 4) / (2 + poolRows);
 
@@ -61,10 +60,10 @@ function computeLayout(W, H, safeArea, capsule) {
     cardW = cardH / CARD_RATIO;
   }
 
-  const gridW = CONFIG.COLUMNS * cardW + (CONFIG.COLUMNS - 1) * gap;
+  const gridW = config.columns * cardW + (config.columns - 1) * gap;
   const startX = (W - gridW) / 2;
 
-  const yardH = cardH + (CONFIG.COLUMN_DEPTH - 1) * STACK_OFFSET;
+  const yardH = cardH + (config.columnDepth - 1) * STACK_OFFSET;
   const poolH = poolRows * cardH + (poolRows - 1) * POOL_ROW_GAP;
   const trayH = cardH;
   const usedH = yardH + poolH + collectH + trayH;
@@ -109,9 +108,9 @@ function computeLayout(W, H, safeArea, capsule) {
   const poolCards = [];
   const traySlots = [];
 
-  for (let c = 0; c < CONFIG.COLUMNS; c++) {
+  for (let c = 0; c < config.columns; c++) {
     const x = startX + c * (cardW + gap);
-    for (let d = 0; d < CONFIG.COLUMN_DEPTH; d++) {
+    for (let d = 0; d < config.columnDepth; d++) {
       yardCards.push({
         col: c,
         depth: d,
@@ -123,9 +122,9 @@ function computeLayout(W, H, safeArea, capsule) {
     }
   }
 
-  for (let i = 0; i < CONFIG.POOL_COUNT; i++) {
-    const col = i % CONFIG.COLUMNS;
-    const row = Math.floor(i / CONFIG.COLUMNS);
+  for (let i = 0; i < config.poolCount; i++) {
+    const col = i % config.columns;
+    const row = Math.floor(i / config.columns);
     poolCards.push({
       index: i,
       x: startX + col * (cardW + gap),
@@ -135,7 +134,7 @@ function computeLayout(W, H, safeArea, capsule) {
     });
   }
 
-  for (let i = 0; i < CONFIG.TRAY_SIZE; i++) {
+  for (let i = 0; i < config.traySize; i++) {
     traySlots.push({
       index: i,
       x: startX + i * (cardW + gap),
@@ -145,12 +144,12 @@ function computeLayout(W, H, safeArea, capsule) {
     });
   }
 
-  // 收集区：TARGET_GOAL 个格子等分面板宽度，收集满即通关
+  // 收集区：targetGoal 个格子等分面板宽度，收集满即通关
   const collectSlots = [];
   const collectCellW =
-    (gridW - COLLECT_PAD * 2 - (CONFIG.TARGET_GOAL - 1) * COLLECT_CELL_GAP) / CONFIG.TARGET_GOAL;
+    (gridW - COLLECT_PAD * 2 - (config.targetGoal - 1) * COLLECT_CELL_GAP) / config.targetGoal;
   const collectCellH = collectH - COLLECT_PAD * 2;
-  for (let i = 0; i < CONFIG.TARGET_GOAL; i++) {
+  for (let i = 0; i < config.targetGoal; i++) {
     collectSlots.push({
       index: i,
       x: startX + COLLECT_PAD + i * (collectCellW + COLLECT_CELL_GAP),
@@ -173,28 +172,28 @@ function computeLayout(W, H, safeArea, capsule) {
     y: modalY,
     w: modalW,
     h: modalH,
-    // 复活：取消 / 确认
     buttons: [
       { x: modalX + 24, y: modalBtnY, w: modalBtnW, h: modalBtnH },
       { x: modalX + 24 + modalBtnW + 12, y: modalBtnY, w: modalBtnW, h: modalBtnH },
     ],
-    // 结算：单个整宽按钮
     primary: { x: modalX + 24, y: modalBtnY, w: modalW - 48, h: modalBtnH },
   };
 
   return {
-    W, // 屏幕逻辑宽
-    H, // 屏幕逻辑高
-    safeTop, // 顶部安全区高度（状态栏等遮挡区域）
-    safeBottom, // 底部安全区高度（Home 指示条区域）
-    cardW, // 单张卡牌宽度（宽高约束取较小值后的最终结果）
-    cardH, // 单张卡牌高度，恒为 cardW * CARD_RATIO
-    gap, // 列间距，随屏宽在 MIN_GAP~MAX_GAP 间浮动
-    startX, // 网格左边界，用于整组卡牌水平居中
-    gridW, // 网格总宽（COLUMNS 列卡牌加列间距）
-    poolRows, // 下半区卡池实际行数
-    sectionGap, // 各区域之间的垂直留白
-    // 顶部信息栏（收集目标、收集进度条、每日挑战入口）
+    // 关卡配置挂到 layout，后续 input/render 直接读
+    config,
+
+    W,
+    H,
+    safeTop,
+    safeBottom,
+    cardW,
+    cardH,
+    gap,
+    startX,
+    gridW,
+    poolRows,
+    sectionGap,
     hud: {
       x: MARGIN,
       y: hudY,
@@ -203,18 +202,14 @@ function computeLayout(W, H, safeArea, capsule) {
       bar: { x: MARGIN, y: hudY + 28, w: hudBarW, h: 6 },
       daily: { x: dailyX, y: dailyY, w: DAILY_W, h: 26 },
     },
-    // 上半区牌堆区域外框
     yard: { x: startX, y: yardY, w: gridW, h: yardH },
-    // 下半区卡池区域外框
     pool: { x: startX, y: poolY, w: gridW, h: poolH },
-    // 收集区外框与格子矩形
     collect: { x: startX, y: collectY, w: gridW, h: collectH, slots: collectSlots },
-    // 底部槽位区域外框
     tray: { x: startX, y: trayY, w: gridW, h: trayH },
-    yardCards, // 上半区所有卡牌矩形（含列、层级、像素坐标）
-    poolCards, // 下半区所有卡牌矩形（含序号、像素坐标）
-    traySlots, // 底部槽位矩形列表
-    modal, // 弹窗面板与按钮
+    yardCards,
+    poolCards,
+    traySlots,
+    modal,
   };
 }
 
