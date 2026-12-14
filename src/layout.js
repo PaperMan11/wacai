@@ -20,13 +20,17 @@ const CARD_RATIO = 1.25; // 卡高 / 卡宽
 const COLLECT_PAD = 6; // 收集区面板内边距
 const COLLECT_CELL_GAP = 2; // 收集格间距
 const DAILY_W = 76; // HUD 每日挑战按钮宽度
+const CAPSULE_W = 87; // 兜底胶囊宽度（标准机型 87pt）
+const CAPSULE_RIGHT = 7; // 兜底胶囊右边距
 
 /**
  * @param {number} W 屏幕逻辑宽
  * @param {number} H 屏幕逻辑高
  * @param {{top:number, bottom:number, left:number, right:number}} safeArea
+ * @param {{left:number, top:number, width:number, height:number}} [capsule] 系统胶囊按钮矩形，
+ *   用于把每日挑战按钮排进胶囊左侧，避免遮挡；缺省时按标准胶囊尺寸兜底
  */
-function computeLayout(W, H, safeArea) {
+function computeLayout(W, H, safeArea, capsule) {
   const safeTop = (safeArea && safeArea.top) || 0;
   const safeBottomEdge =
     safeArea && typeof safeArea.bottom === 'number' ? safeArea.bottom : H;
@@ -71,7 +75,22 @@ function computeLayout(W, H, safeArea) {
   );
 
   const hudY = safeTop + HUD_TOP_PAD;
-  const hudBarW = Math.min(200, W - 2 * MARGIN - 72 - DAILY_W - 12); // 右侧留出收集数与每日按钮
+
+  // 每日挑战按钮排在胶囊左侧同一行；拿不到胶囊矩形时按标准尺寸兜底
+  let dailyX;
+  let dailyY;
+  if (capsule && typeof capsule.left === 'number' && typeof capsule.top === 'number') {
+    dailyX = capsule.left - 12 - DAILY_W;
+    dailyY = capsule.top + ((capsule.height || 32) - 26) / 2;
+  } else {
+    dailyX = W - CAPSULE_RIGHT - CAPSULE_W - 12 - DAILY_W;
+    dailyY = hudY + 6;
+  }
+  dailyX = Math.max(MARGIN, dailyX);
+  dailyY = Math.max(safeTop, dailyY);
+
+  // 进度条宽度按每日按钮的实际位置推导，右侧再留出收集数文字位
+  const hudBarW = Math.min(200, dailyX - MARGIN - 50);
   let yardY = top;
   let poolY = yardY + yardH + sectionGap;
   let collectY = poolY + poolH + sectionGap;
@@ -182,7 +201,7 @@ function computeLayout(W, H, safeArea) {
       w: W - 2 * MARGIN,
       h: HUD_HEIGHT,
       bar: { x: MARGIN, y: hudY + 28, w: hudBarW, h: 6 },
-      daily: { x: W - MARGIN - DAILY_W, y: hudY + 18, w: DAILY_W, h: 26 },
+      daily: { x: dailyX, y: dailyY, w: DAILY_W, h: 26 },
     },
     // 上半区牌堆区域外框
     yard: { x: startX, y: yardY, w: gridW, h: yardH },

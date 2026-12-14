@@ -45,7 +45,20 @@ ctx.scale(DPR, DPR);
 
 initRender(DPR);
 
-const layout = computeLayout(W, H, sys.safeArea);
+// 胶囊按钮矩形：每日挑战入口要排进它左侧，拿不到时 layout 内部按标准尺寸兜底
+function getCapsuleRect() {
+  try {
+    if (typeof tt.getMenuButtonBoundingClientRect === 'function') {
+      const rect = tt.getMenuButtonBoundingClientRect();
+      if (rect && typeof rect.left === 'number') return rect;
+    }
+  } catch (e) {
+    console.warn('[挖菜菜] 读取胶囊按钮失败，使用兜底布局', e);
+  }
+  return null;
+}
+
+const layout = computeLayout(W, H, sys.safeArea, getCapsuleRect());
 const anim = createAnimator();
 const save = storage.load();
 

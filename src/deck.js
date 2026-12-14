@@ -99,6 +99,7 @@ function allocateQuotas(visible, targetType) {
 
 /**
  * 首点补牌：可见牌原样保留，只把背面牌按配额重排
+ * 锚点 = 每列顶张 + 池牌 + 首点那张牌（若是覆盖牌）
  * @param {number[][]} columns 当前 7 列，索引 0 为顶张（可见）
  * @param {(number|null)[]} pool 当前 21 张池牌（全部可见）
  * @param {number} targetType 首点确定的收集目标
@@ -111,28 +112,61 @@ function composeHidden(columns, pool, targetType, firstMove, rand) {
   const visible = countVisible(columns, pool);
   const quotas = allocateQuotas(visible, targetType);
 
-  const hidden = [];
-  for (let t = 0; t < VEGETABLES.length; t++) {
-    const n = Math.max(0, quotas[t] - visible[t]);
-    for (let i = 0; i < n; i++) hidden.push(t);
+  // 锚点类型计数：顶张 + 池牌 + 首点那张覆盖牌
+  // 锚点 = 不参与重排、类型必须保持不变的牌
+  const anchorTypes = new Array(VEGETABLES.length).fill(0);
+  for (let c = 0; c < columns.length; c++) {
+    if (columns[c].length) anchorTypes[columns[c][0]]++;
+  }
+  for (let i = 0; i < pool.length; i++) {
+    if (pool[i] !== null) anchorTypes[pool[i]]++;
+  }
+  // 首点若是覆盖牌（index > 0），也要保持原位不参与重排
+  let firstMoveIsAnchor = false;
+  let firstMoveAnchorType = -1;
+  if (firstMove && firstMove.kind === 'col') {
+    const col = firstMove.col;
+    const index = firstMove.index || 0;
+    if (columns[col] && index > 0 && index < columns[col].length) {
+      firstMoveIsAnchor = true;
+      firstMoveAnchorType = columns[col][index];
+      anchorTypes[firstMoveAnchorType]++;
+    }
   }
 
-  let slots = 0;
-  for (let c = 0; c < columns.length; c++) {
-    if (columns[c].length) slots += CONFIG.COLUMN_DEPTH - 1;
+  // 暗牌池 = 配额 - 锚点已占
+  const hidden = [];
+  for (let t = 0; t < VEGETABLES.length; t++) {
+    const need = quotas[t] - anchorTypes[t];
+    for (let i = 0; i < Math.max(0, need); i++) hidden.push(t);
   }
-  if (hidden.length !== slots) {
-    console.warn('[deck] 背面牌 ' + hidden.length + ' 张与空位 ' + slots + ' 个不一致');
+
+  // 真正需要填暗牌的位置数 = 35 个暗牌位 - 首点锚点占用位
+  const hiddenSlots = TOTAL_SLOTS - CONFIG.COLUMNS - CONFIG.POOL_COUNT - (firstMoveIsAnchor ? 1 : 0);
+  if (hidden.length !== hiddenSlots) {
+    console.warn(
+      '[deck] 暗牌 ' + hidden.length + ' 张与空位 ' + hiddenSlots + ' 个不一致（anchorIsCover=' +
+        firstMoveIsAnchor +
+        '）',
+    );
   }
 
   let last = null;
   for (let attempt = 1; attempt <= MAX_COMPOSE_ATTEMPTS; attempt++) {
     shuffle(hidden, random);
     let k = 0;
-    const next = columns.map((column) => {
+    const next = columns.map((column, c) => {
       if (!column.length) return [];
-      const filled = [column[0]];
-      for (let d = 1; d < CONFIG.COLUMN_DEPTH; d++) filled.push(hidden[k++]);
+      const filled = [column[0]]; // 顶张锚点保持
+      for (let d = 1; d < CONFIG.COLUMN_DEPTH; d++) {
+        const isFirstMoveSpot =
+          firstMoveIsAnchor && firstMove.col === c && d === (firstMove.index || 0);
+        if (isFirstMoveSpot) {
+          filled.push(column[d]); // 首点那张牌原位保持
+        } else {
+          filled.push(hidden[k++]);
+        }
+      }
       return filled;
     });
 

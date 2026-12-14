@@ -341,7 +341,7 @@ function drawHud(ctx, layout, board, dailyLabel) {
   if (board.targetType < 0) {
     ctx.fillStyle = COLORS.textMuted;
     ctx.font = '12px sans-serif';
-    ctx.fillText('点击任意蔬菜作为收集目标', hud.x, hud.y + 32);
+    ctx.fillText('点击蔬菜作为收集目标', hud.x, hud.y + 32);
     return;
   }
 
