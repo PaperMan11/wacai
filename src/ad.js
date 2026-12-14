@@ -82,6 +82,7 @@ function _createSceneWrapper(scene, adUnitId) {
   ad.onLoad && ad.onLoad(function () {
     ready = true;
     loading = false;
+    console.log('[ad] [' + scene + '] 加载完成，已就绪');
   });
 
   ad.onError && ad.onError(function (err) {
@@ -95,9 +96,15 @@ function _createSceneWrapper(scene, adUnitId) {
   });
 
   ad.onClose && ad.onClose(function (res) {
+    console.log('[ad] [' + scene + '] onClose isEnded=' + (res && res.isEnded));
     if (pendingClose) {
-      if (res && res.isEnded) pendingClose.resolve();
-      else pendingClose.reject('closed');
+      if (res && res.isEnded) {
+        console.log('[ad] [' + scene + '] resolve（用户完整看完）');
+        pendingClose.resolve();
+      } else {
+        console.log('[ad] [' + scene + '] reject("closed")（用户中途关闭）');
+        pendingClose.reject('closed');
+      }
       pendingClose = null;
     }
     // 自动预加载下一次
@@ -112,14 +119,17 @@ function _createSceneWrapper(scene, adUnitId) {
 
   function _doShow(pr) {
     if (ready) {
+      console.log('[ad] [' + scene + '] show() 调用，立即展示');
       pendingClose = pr;
-      ad.show().catch(function () {
+      ad.show().then(function () { console.log('[ad] [' + scene + '] show() 成功拉起'); }).catch(function () {
+        console.warn('[ad] [' + scene + '] show() 拉起失败');
         ready = false;
         pendingClose = null;
         pr.reject('errored');
       });
       return;
     }
+    console.log('[ad] [' + scene + '] 未就绪，先 load 再 show');
     if (!loading && ad.load) {
       loading = true;
       ad.load().then(function () {
