@@ -20,7 +20,7 @@ const {
   settle,
   reviveReturn,
 } = require('./src/board');
-const { hitBoard, hitDaily, hitModalButton } = require('./src/input');
+const { hitBoard, hitDaily, hitSidebar, hitModalButton } = require('./src/input');
 const {
   createAnimator,
   fly,
@@ -34,6 +34,11 @@ const storage = require('./src/storage');
 const rng = require('./src/rng');
 const levels = require('./levels');
 const ad = require('./src/ad');
+const sidebar = require('./src/sidebar');
+
+// ============ 必接能力：侧边栏复访 ============
+// 必须在 game.js 运行时机同步调 sidebar.init()，否则从侧边栏热启动时会收不到 onShow 回调
+sidebar.init();
 
 const sys = tt.getSystemInfoSync();
 const DPR = Math.min(sys.pixelRatio || 1, 2);
@@ -83,6 +88,8 @@ let dailyDate = '';
 let dailyBaseSeed = 0;
 let recorded = false; // 本局结果是否已写档
 let notice = null; // 轻量提示弹窗 { title, lines }
+let sidebarOpen = false; // 侧边栏复访弹窗是否打开
+let sidebarFromSidebar = false; // 弹窗打开时缓存：是否已从侧边栏进来过（决定按钮文案）
 
 function resetAnim() {
   anim.flights.length = 0;
@@ -117,6 +124,19 @@ function dailyLabel() {
   const entry = storage.dailyFor(save, today);
   if (!entry) return '每日挑战';
   return entry.won ? '今日通关' : '今日 ' + entry.collected + '/' + currentLevel.targetGoal;
+}
+
+/**
+ * 侧边栏复访：按钮文案
+ *   未探测 / 不支持 → 返回空字符串（render 不画按钮）
+ *   支持 + 今日未领取 → 「入口有奖」
+ *   支持 + 今日已领取 → 「今日已领」
+ */
+function sidebarLabel() {
+  if (!sidebar.isSupported()) return '';
+  const today = rng.dateKey();
+  const entry = storage.sidebarFor(save, today);
+  return entry ? '今日已领' : '入口有奖';
 }
 
 /** 开始今日挑战；当天已挑战过则弹提示 */
@@ -255,6 +275,38 @@ function playReviveReturn(cards) {
 }
 
 function handleTap(px, py) {
+  // 侧边栏复访弹窗优先（独立于 notice 的另一个弹窗层）
+  if (sidebarOpen) {
+    if (anim.busy) return;
+    const idx = hitModalButton(layout, px, py, false);
+    if (idx === 0) {
+      sidebarOpen = false; // 关闭
+    } else if (idx === 1) {
+      if (sidebarFromSidebar) {
+        // 从侧边栏进来过 → 立即领奖
+        const today = rng.dateKey();
+        storage.setSidebarClaimed(save, today);
+        notice = { title: '领取成功', lines: ['入口有奖已发放', '明天再来领新奖励'] };
+      } else {
+        // 还没从侧边栏进来过 → 自动跳转抖音首页侧边栏
+        sidebar.navigate().catch(function (reason) {
+          // 跳转失败（不支持 / iOS 横屏旧版），保留弹窗让用户手动引导
+          notice = {
+            title: '跳转失败',
+            lines: [
+              reason === 'unsupported' ? '当前宿主暂不支持侧边栏跳转'
+                : (reason === 'stub' ? 'Node 开发环境，自动跳转已跳过'
+                  : '请手动打开抖音首页侧边栏，找到「挖菜菜」进入游戏后领奖'),
+            ],
+          };
+        });
+        // 不管成功失败都关弹窗（用户会被跳走；失败了弹 notice 引导）
+        sidebarOpen = false;
+      }
+    }
+    return;
+  }
+
   // 提示弹窗优先，点主按钮关闭
   if (notice) {
     if (hitModalButton(layout, px, py, true) === 0) notice = null;
@@ -266,6 +318,17 @@ function handleTap(px, py) {
     // 经典模式下可随时切到每日挑战（会放弃当前局，不计入统计）
     if (mode === 'classic' && hitDaily(layout, px, py)) {
       startDaily();
+      return;
+    }
+    // 侧边栏复访入口（仅 sidebar.isSupported() 时按钮才画，才会命中）
+    if (mode === 'classic' && sidebar.isSupported() && hitSidebar(layout, px, py)) {
+      const today = rng.dateKey();
+      if (storage.sidebarFor(save, today)) {
+        notice = { title: '今日已领取', lines: ['每天零点刷新奖励', '明天再来领入口有奖'] };
+      } else {
+        sidebarFromSidebar = sidebar.isFromSidebar();
+        sidebarOpen = true;
+      }
       return;
     }
     tapPlaying(px, py);
@@ -345,9 +408,21 @@ function loop(now) {
 
   updateAnim(anim, dt);
   recordIfNeeded();
-  drawBoard(ctx, layout, board, anim, dailyLabel());
+  drawBoard(ctx, layout, board, anim, dailyLabel(), sidebarLabel());
 
-  if (notice) {
+  if (sidebarOpen) {
+    drawModal(ctx, layout, {
+      title: '抖音首页侧边栏入口奖励',
+      lines: sidebarFromSidebar
+        ? ['欢迎回来！', '点击「立即领奖」领取今天的入口有奖']
+        : [
+            '去抖音首页侧边栏',
+            '找到「挖菜菜」图标，点它',
+            '回来就能领入口有奖',
+          ],
+      buttons: ['关闭', sidebarFromSidebar ? '立即领奖' : '去首页侧边栏'],
+    });
+  } else if (notice) {
     drawModal(ctx, layout, { title: notice.title, lines: notice.lines, primary: '知道了' });
   } else if (board.status === 'reviving') {
     drawModal(ctx, layout, {

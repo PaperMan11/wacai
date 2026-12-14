@@ -311,8 +311,8 @@ function drawFlights(ctx, anim) {
   }
 }
 
-// 绘制顶部信息栏：标题、收集目标、进度条与每日挑战入口
-function drawHud(ctx, layout, board, dailyLabel) {
+// 绘制顶部信息栏：标题、收集目标、进度条、侧边栏奖励与每日挑战入口
+function drawHud(ctx, layout, board, dailyLabel, sidebarLabel) {
   const { hud } = layout;
 
   // 右上角固定留给系统胶囊按钮，HUD 内容一律左对齐
@@ -336,6 +336,22 @@ function drawHud(ctx, layout, board, dailyLabel) {
     ctx.font = '11px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(dailyLabel, btn.x + btn.w / 2, btn.y + btn.h / 2);
+    ctx.textAlign = 'left';
+  }
+
+  if (sidebarLabel && hud.sidebar) {
+    const btn = hud.sidebar;
+    ctx.fillStyle = COLORS.hudBtn;
+    roundRect(ctx, btn.x, btn.y, btn.w, btn.h, btn.h / 2);
+    ctx.fill();
+    ctx.strokeStyle = COLORS.hudBtnBorder;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = COLORS.text;
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(sidebarLabel, btn.x + btn.w / 2, btn.y + btn.h / 2);
     ctx.textAlign = 'left';
   }
 
@@ -369,14 +385,14 @@ function drawHud(ctx, layout, board, dailyLabel) {
 }
 
 // 对局绘制：背景 + 四区 + 飞牌 + HUD
-function drawBoard(ctx, layout, board, anim, dailyLabel) {
+function drawBoard(ctx, layout, board, anim, dailyLabel, sidebarLabel) {
   drawBackground(ctx, layout);
   drawYard(ctx, layout, board, anim);
   drawPool(ctx, layout, board);
   drawCollect(ctx, layout, board, anim);
   drawTray(ctx, layout, board, anim);
   drawFlights(ctx, anim);
-  drawHud(ctx, layout, board, dailyLabel);
+  drawHud(ctx, layout, board, dailyLabel, sidebarLabel);
 }
 
 function drawButton(ctx, rect, label, primary) {

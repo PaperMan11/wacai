@@ -18,6 +18,8 @@ const CARD_RATIO = 1.25; // 卡高 / 卡宽
 const COLLECT_PAD = 6; // 收集区面板内边距
 const COLLECT_CELL_GAP = 2; // 收集格间距
 const DAILY_W = 76; // HUD 每日挑战按钮宽度
+const SIDEBAR_W = 76; // HUD 侧边栏复访奖励按钮宽度
+const HUD_BTN_GAP = 8; // HUD 按钮之间的间距
 const CAPSULE_W = 87; // 兜底胶囊宽度（标准机型 87pt）
 const CAPSULE_RIGHT = 7; // 兜底胶囊右边距
 
@@ -88,8 +90,12 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
   dailyX = Math.max(MARGIN, dailyX);
   dailyY = Math.max(safeTop, dailyY);
 
-  // 进度条宽度按每日按钮的实际位置推导，右侧再留出收集数文字位
-  const hudBarW = Math.min(200, dailyX - MARGIN - 50);
+  // 侧边栏奖励按钮排在每日挑战按钮左侧
+  const sidebarX = Math.max(MARGIN, dailyX - HUD_BTN_GAP - SIDEBAR_W);
+  const sidebarY = dailyY;
+
+  // 进度条宽度按侧边栏按钮的实际位置推导，右侧再留出收集数文字位
+  const hudBarW = Math.min(200, sidebarX - MARGIN - 50);
   let yardY = top;
   let poolY = yardY + yardH + sectionGap;
   let collectY = poolY + poolH + sectionGap;
@@ -200,6 +206,7 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
       w: W - 2 * MARGIN,
       h: HUD_HEIGHT,
       bar: { x: MARGIN, y: hudY + 28, w: hudBarW, h: 6 },
+      sidebar: { x: sidebarX, y: sidebarY, w: SIDEBAR_W, h: 26 },
       daily: { x: dailyX, y: dailyY, w: DAILY_W, h: 26 },
     },
     yard: { x: startX, y: yardY, w: gridW, h: yardH },

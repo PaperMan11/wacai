@@ -9,6 +9,7 @@ const DEFAULT_SAVE = {
   version: 1,
   stats: { plays: 0, wins: 0, bestCollected: 0 },
   daily: { date: '', won: false, collected: -1 }, // collected < 0 表示当天还没挑战
+  sidebar: { date: '', claimed: false },         // 侧边栏复访奖励，每日一次
 };
 
 let cache = null;
@@ -34,6 +35,10 @@ function normalize(raw) {
     save.daily.date = typeof raw.daily.date === 'string' ? raw.daily.date : '';
     save.daily.won = raw.daily.won === true;
     save.daily.collected = Number.isFinite(raw.daily.collected) ? raw.daily.collected : -1;
+  }
+  if (raw.sidebar && typeof raw.sidebar === 'object') {
+    save.sidebar.date = typeof raw.sidebar.date === 'string' ? raw.sidebar.date : '';
+    save.sidebar.claimed = raw.sidebar.claimed === true;
   }
   return save;
 }
@@ -87,9 +92,21 @@ function setDaily(save, dateStr, won, collected) {
   saveNow(save);
 }
 
+/** 当日侧边栏奖励状态，未领取返回 null */
+function sidebarFor(save, dateStr) {
+  if (save.sidebar.date === dateStr && save.sidebar.claimed) return save.sidebar;
+  return null;
+}
+
+/** 标记当日侧边栏奖励已领取（每天只记一次） */
+function setSidebarClaimed(save, dateStr) {
+  save.sidebar = { date: dateStr, claimed: true };
+  saveNow(save);
+}
+
 /** 仅用于测试：清掉内存缓存 */
 function resetCache() {
   cache = null;
 }
 
-module.exports = { load, saveNow, recordResult, dailyFor, setDaily, resetCache, KEY };
+module.exports = { load, saveNow, recordResult, dailyFor, setDaily, sidebarFor, setSidebarClaimed, resetCache, KEY };

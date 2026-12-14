@@ -33,6 +33,11 @@ function hitDaily(layout, px, py) {
   return pointInRect(px, py, layout.hud.daily);
 }
 
+/** 侧边栏复访奖励按钮命中 */
+function hitSidebar(layout, px, py) {
+  return pointInRect(px, py, layout.hud.sidebar);
+}
+
 /**
  * 弹窗按钮命中
  * @param {boolean} single true 查整宽主按钮，false 查左右双按钮
@@ -46,4 +51,4 @@ function hitModalButton(layout, px, py, single) {
   return -1;
 }
 
-module.exports = { pointInRect, hitBoard, hitDaily, hitModalButton };
+module.exports = { pointInRect, hitBoard, hitDaily, hitSidebar, hitModalButton };
