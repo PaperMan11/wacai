@@ -4,17 +4,17 @@
  */
 
 const VEGETABLES = [
-  { key: 'carrot', name: '胡萝卜', emoji: '🥕' },
-  { key: 'cabbage', name: '白菜', emoji: '🥬' },
-  { key: 'tomato', name: '番茄', emoji: '🍅' },
-  { key: 'corn', name: '玉米', emoji: '🌽' },
-  { key: 'eggplant', name: '茄子', emoji: '🍆' },
-  { key: 'pumpkin', name: '南瓜', emoji: '🎃' },
-  { key: 'mushroom', name: '蘑菇', emoji: '🍄' },
-  { key: 'pepper', name: '辣椒', emoji: '🌶️' },
-  { key: 'garlic', name: '大蒜', emoji: '🧄' },
-  { key: 'potato', name: '土豆', emoji: '🥔' },
-  { key: 'cucumber', name: '黄瓜', emoji: '🥒' },
+  { key: 'egg', name: '鸡蛋', emoji: '🥚', sprite: 0 },
+  { key: 'broccoli', name: '西兰花', emoji: '🥦', sprite: 1 },
+  { key: 'tomato', name: '番茄', emoji: '🍅', sprite: 2 },
+  { key: 'cheese', name: '奶酪', emoji: '🧀', sprite: 3 },
+  { key: 'eggplant', name: '茄子', emoji: '🍆', sprite: 4 },
+  { key: 'log', name: '木头', emoji: '🪵', sprite: 5 },
+  { key: 'mushroom', name: '蘑菇', emoji: '🍄', sprite: 6 },
+  { key: 'peas', name: '豌豆', emoji: '🫛', sprite: 7 },
+  { key: 'watermelon', name: '西瓜', emoji: '🍉', sprite: 8 },
+  { key: 'blueberry', name: '蓝莓', emoji: '🫐', sprite: 9 },
+  { key: 'boot', name: '雨靴', emoji: '👢', sprite: 10 },
 ];
 
 /** 三张同类消除，跨关卡保持一致 */

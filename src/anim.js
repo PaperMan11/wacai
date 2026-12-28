@@ -4,8 +4,8 @@
  * 防止连点导致槽位超过 7 张
  */
 
-const FLY_DURATION = 0.18; // 飞牌时长（秒）
-const CLEAR_DURATION = 0.25; // 消除时长（秒）
+const FLY_DURATION = 0.32; // 飞牌时长（秒）
+const CLEAR_DURATION = 0.34; // 消除时长（秒）
 const FLIP_DURATION = 0.2; // 翻面时长（秒）
 const POP_DURATION = 0.18; // 收集格落位弹跳时长（秒）
 
@@ -19,6 +19,8 @@ function createAnimator() {
     clears: [], // 待播放的消除组
     flips: {}, // 列下标 -> 已播放时长
     pops: [], // 收集格落位弹跳
+    shifts: [], // 槽内卡牌平滑让位
+    bursts: [], // 点击、收集和消除闪星
     busy: false, // 输入锁
   };
 }
@@ -33,11 +35,13 @@ function fly(anim, opts) {
   if (lock) anim.busy = true;
   anim.flights.push({
     type: opts.type,
+    trayAt: opts.trayAt,
     from: opts.from,
     to: opts.to,
     t: -(opts.delay || 0),
     duration: opts.duration || FLY_DURATION,
     lock,
+    arc: opts.arc === undefined ? Math.min(110, Math.abs(opts.to.y - opts.from.y) * 0.3 + 24) : opts.arc,
     onDone: opts.onDone,
   });
 }
@@ -50,6 +54,18 @@ function fly(anim, opts) {
 function clear(anim, indices, rects, onDone) {
   anim.busy = true;
   anim.clears.push({ indices, rects, t: 0, duration: CLEAR_DURATION, onDone });
+  rects.forEach((rect) => burst(anim, rect, 12));
+}
+
+function shift(anim, card, from, to) {
+  anim.shifts = anim.shifts.filter((item) => item.card !== card);
+  anim.shifts.push({ card, from, to, t: 0, duration: 0.16 });
+  anim.busy = true;
+}
+
+function burst(anim, rect, count = 7) {
+  anim.bursts.push({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2,
+    size: Math.min(rect.w, rect.h), count, t: 0, duration: 0.38 });
 }
 
 /** 翻面：标记某列顶张播一次翻面，不锁输入 */
@@ -92,12 +108,19 @@ function update(anim, dt) {
     if (anim.pops[i].t >= anim.pops[i].duration) anim.pops.splice(i, 1);
   }
 
-  // 只有飞牌（锁输入的）与消除会挡住点击
-  anim.busy = anim.clears.length > 0 || anim.flights.some((f) => f.lock);
+  for (const list of [anim.shifts, anim.bursts]) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      list[i].t += dt;
+      if (list[i].t >= list[i].duration) list.splice(i, 1);
+    }
+  }
+  anim.busy = anim.shifts.length > 0 || anim.clears.length > 0 || anim.flights.some((f) => f.lock);
 }
 
 module.exports = {
   createAnimator,
+  shift,
+  burst,
   fly,
   clear,
   flip,

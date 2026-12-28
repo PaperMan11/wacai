@@ -4,24 +4,10 @@
  * 纯函数，不依赖 tt，可在 Node 环境直接跑校验
  */
 
-const MARGIN = 16; // 左右安全边距
-const MIN_GAP = 6; // 列间距下限
-const MAX_GAP = 12; // 列间距上限
-const STACK_OFFSET = 8; // 叠牌每深一层的横向可视偏移
-const POOL_ROW_GAP = 8; // 下半区行间距
-const HUD_HEIGHT = 44;
-const HUD_TOP_PAD = 8;
-const SECTION_GAP_MIN = 12; // 区域间最小留白
-const SECTION_GAP_MAX = 90; // 区域间最大留白（超出部分均分到顶部/底部）
-const BOTTOM_PAD = 16;
-const CARD_RATIO = 1.25; // 卡高 / 卡宽
-const COLLECT_PAD = 6; // 收集区面板内边距
-const COLLECT_CELL_GAP = 2; // 收集格间距
-const DAILY_W = 76; // HUD 每日挑战按钮宽度
-const SIDEBAR_W = 76; // HUD 侧边栏复访奖励按钮宽度
-const HUD_BTN_GAP = 8; // HUD 按钮之间的间距
-const CAPSULE_W = 87; // 兜底胶囊宽度（标准机型 87pt）
-const CAPSULE_RIGHT = 7; // 兜底胶囊右边距
+const MARGIN = 18;
+const CARD_RATIO = 1.25;
+const COLLECT_PAD = 6;
+const COLLECT_CELL_GAP = 2;
 
 /**
  * @param {number} W 屏幕逻辑宽
@@ -38,77 +24,40 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
   const safeBottom = Math.max(0, H - safeBottomEdge);
 
   const poolRows = Math.ceil(config.poolCount / config.columns);
-
-  // 卡宽先由宽度约束推导
-  const gap = Math.min(MAX_GAP, Math.max(MIN_GAP, Math.round(W * 0.018)));
+  const gap = Math.max(2, Math.min(4, W * 0.007));
+  const rowGap = 3;
+  const sectionGap = Math.max(16, Math.min(22, H * 0.023));
+  const hudY = safeTop + 8;
+  const capsuleBottom = capsule && typeof capsule.top === 'number'
+    ? capsule.top + (capsule.height || 32) : hudY + 28;
+  const titleY = Math.max(hudY + 36, capsuleBottom + 8);
+  const yardY = titleY + 80;
+  const bottomLimit = H - safeBottom - 22;
+  const availableH = bottomLimit - yardY;
+  const collectH = Math.max(30, Math.min(42, W * 0.1));
   let cardW = (W - 2 * MARGIN - (config.columns - 1) * gap) / config.columns;
   let cardH = cardW * CARD_RATIO;
-
-  // 收集区高度随卡宽缩放，取整数避免亚像素
-  const collectH = Math.round(Math.max(32, Math.min(48, cardW * 0.9)));
-
-  // 高度约束：列高 + 池行 + 收集区 + 槽位，外加四段区域留白
-  const top = safeTop + HUD_TOP_PAD + HUD_HEIGHT + SECTION_GAP_MIN;
-  const bottomLimit = H - safeBottom - BOTTOM_PAD;
-  const availableH = bottomLimit - top;
-  const fixedVertical =
-    (config.columnDepth - 1) * STACK_OFFSET + (poolRows - 1) * POOL_ROW_GAP;
-  const maxCardH =
-    (availableH - fixedVertical - collectH - SECTION_GAP_MIN * 4) / (2 + poolRows);
-
-  // 宽度与高度两个约束取较小者，保证小屏不溢出、大屏不留白
-  if (cardH > maxCardH) {
-    cardH = maxCardH;
-    cardW = cardH / CARD_RATIO;
-  }
-
+  // Reserve enough space for the dense stack, pool, collection and tray.
+  const regionCount = poolRows > 0 ? 4 : 3;
+  const maxCardH = (availableH - collectH - sectionGap * (regionCount - 1)
+    - Math.max(0, poolRows - 1) * rowGap - (config.columnDepth - 1) * 5) / (poolRows + 2);
+  cardH = Math.min(cardH, Math.max(10, maxCardH));
+  cardW = cardH / CARD_RATIO;
   const gridW = config.columns * cardW + (config.columns - 1) * gap;
   const startX = (W - gridW) / 2;
-
-  const yardH = cardH + (config.columnDepth - 1) * STACK_OFFSET;
-  const poolH = poolRows * cardH + (poolRows - 1) * POOL_ROW_GAP;
+  const poolH = poolRows ? poolRows * cardH + (poolRows - 1) * rowGap : 0;
   const trayH = cardH;
-  const usedH = yardH + poolH + collectH + trayH;
-
-  const sectionGap = Math.min(
-    SECTION_GAP_MAX,
-    Math.max(SECTION_GAP_MIN, (availableH - usedH) / 4),
-  );
-
-  const hudY = safeTop + HUD_TOP_PAD;
-
-  // 每日挑战按钮排在胶囊左侧同一行；拿不到胶囊矩形时按标准尺寸兜底
-  let dailyX;
-  let dailyY;
-  if (capsule && typeof capsule.left === 'number' && typeof capsule.top === 'number') {
-    dailyX = capsule.left - 12 - DAILY_W;
-    dailyY = capsule.top + ((capsule.height || 32) - 26) / 2;
-  } else {
-    dailyX = W - CAPSULE_RIGHT - CAPSULE_W - 12 - DAILY_W;
-    dailyY = hudY + 6;
-  }
-  dailyX = Math.max(MARGIN, dailyX);
-  dailyY = Math.max(safeTop, dailyY);
-
-  // 侧边栏奖励按钮排在每日挑战按钮左侧
-  const sidebarX = Math.max(MARGIN, dailyX - HUD_BTN_GAP - SIDEBAR_W);
-  const sidebarY = dailyY;
-
-  // 进度条宽度按侧边栏按钮的实际位置推导，右侧再留出收集数文字位
-  const hudBarW = Math.min(200, sidebarX - MARGIN - 50);
-  let yardY = top;
-  let poolY = yardY + yardH + sectionGap;
-  let collectY = poolY + poolH + sectionGap;
-  let trayY = collectY + collectH + sectionGap;
-
-  // 留白触及上限后仍有富余，整体垂直居中
-  const leftover = bottomLimit - (trayY + trayH);
-  if (leftover > 0) {
-    yardY += leftover / 2;
-    poolY += leftover / 2;
-    collectY += leftover / 2;
-    trayY += leftover / 2;
-  }
+  const trayY = bottomLimit - trayH;
+  const collectY = trayY - sectionGap - collectH;
+  const poolY = poolRows ? collectY - sectionGap - poolH : collectY;
+  const yardH = (poolRows ? poolY : collectY) - sectionGap - yardY;
+  const stackOffset = config.columnDepth > 1
+    ? Math.min(Math.max(4, cardH * 0.16), Math.max(0, (yardH - cardH) / (config.columnDepth - 1))) : 0;
+  const toolbarW = 68;
+  const toolbarGap = 8;
+  const toolbarY = hudY;
+  const trayGridW = config.traySize * cardW + (config.traySize - 1) * gap;
+  const trayX = (W - trayGridW) / 2;
 
   const yardCards = [];
   const poolCards = [];
@@ -121,7 +70,7 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
         col: c,
         depth: d,
         x,
-        y: yardY + d * STACK_OFFSET,
+        y: yardY + yardH - cardH - (config.columnDepth - 1 - d) * stackOffset,
         w: cardW,
         h: cardH,
       });
@@ -134,7 +83,7 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
     poolCards.push({
       index: i,
       x: startX + col * (cardW + gap),
-      y: poolY + row * (cardH + POOL_ROW_GAP),
+      y: poolY + row * (cardH + rowGap),
       w: cardW,
       h: cardH,
     });
@@ -143,7 +92,7 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
   for (let i = 0; i < config.traySize; i++) {
     traySlots.push({
       index: i,
-      x: startX + i * (cardW + gap),
+      x: trayX + i * (cardW + gap),
       y: trayY,
       w: cardW,
       h: cardH,
@@ -201,18 +150,17 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
     poolRows,
     sectionGap,
     hud: {
-      x: MARGIN,
-      y: hudY,
-      w: W - 2 * MARGIN,
-      h: HUD_HEIGHT,
-      bar: { x: MARGIN, y: hudY + 28, w: hudBarW, h: 6 },
-      sidebar: { x: sidebarX, y: sidebarY, w: SIDEBAR_W, h: 26 },
-      daily: { x: dailyX, y: dailyY, w: DAILY_W, h: 26 },
+      x: MARGIN, y: hudY, w: W - 2 * MARGIN, h: yardY - hudY - 12,
+      title: { x: W / 2 - 64, y: titleY, w: 128, h: 32 },
+      objective: { x: MARGIN, y: titleY + 43, w: W - MARGIN * 2, h: 24 },
+      bar: { x: W / 2 - 70, y: titleY + 70, w: 112, h: 5 },
+      sidebar: { x: MARGIN, y: toolbarY, w: toolbarW, h: 28 },
+      daily: { x: MARGIN + toolbarW + toolbarGap, y: toolbarY, w: toolbarW, h: 28 },
     },
     yard: { x: startX, y: yardY, w: gridW, h: yardH },
     pool: { x: startX, y: poolY, w: gridW, h: poolH },
     collect: { x: startX, y: collectY, w: gridW, h: collectH, slots: collectSlots },
-    tray: { x: startX, y: trayY, w: gridW, h: trayH },
+    tray: { x: trayX, y: trayY, w: trayGridW, h: trayH },
     yardCards,
     poolCards,
     traySlots,

@@ -8,26 +8,26 @@ const { VEGETABLES } = require('./constants');
 const { FLIP_DURATION, easeOutCubic } = require('./anim');
 
 const COLORS = {
-  bgTop: '#241C14', // 背景渐变顶部色
-  bgBottom: '#3B2F22', // 背景渐变底部色
-  cardFace: '#FFF8E8', // 卡牌正面底色
-  cardFaceBorder: 'rgba(60, 40, 20, 0.16)', // 卡牌正面描边
-  cardBack: '#31483A', // 卡牌背面底色
-  cardBackBorder: 'rgba(255, 255, 255, 0.10)', // 卡牌背面描边
-  slotBorder: 'rgba(255, 255, 255, 0.22)', // 空位虚线描边
-  collectBg: 'rgba(255, 255, 255, 0.07)', // 收集区面板底色
+  bgTop: '#203D9B', // 背景渐变顶部色
+  bgBottom: '#A08BDD', // 背景渐变底部色
+  cardFace: '#FFFDEB', // 卡牌正面底色
+  cardFaceBorder: '#68518A', // 卡牌正面描边
+  cardBack: '#FFFDEB', // 叠牌露出的奶油色牌背
+  cardBackBorder: '#68518A', // 卡牌背面描边
+  slotBorder: '#A99ACF', // 空位描边
+  collectBg: '#49355F', // 收集区面板底色
   barTrack: 'rgba(255, 255, 255, 0.16)', // 进度条底槽
-  barFill: '#2F6B45', // 进度条填充
+  barFill: '#FFD45D', // 进度条填充
   hudBtn: 'rgba(255, 255, 255, 0.10)', // HUD 小按钮底色
   hudBtnBorder: 'rgba(255, 255, 255, 0.24)', // HUD 小按钮描边
   text: '#FFFFFF', // 主文字色
   textMuted: 'rgba(255, 255, 255, 0.55)', // 次要文字色
   panel: '#FFF8E8', // 弹窗面板底色
-  panelBorder: 'rgba(60, 40, 20, 0.16)', // 弹窗面板描边
+  panelBorder: '#68518A', // 弹窗面板描边
   panelText: '#3B2F22', // 弹窗主文字
   panelMuted: 'rgba(59, 47, 34, 0.62)', // 弹窗次要文字
   overlay: 'rgba(12, 8, 4, 0.58)', // 弹窗遮罩
-  btnPrimary: '#2F6B45', // 主按钮底色
+  btnPrimary: '#259EE7', // 主按钮底色
   btnPrimaryText: '#FFFFFF', // 主按钮文字
   btnGhost: 'rgba(60, 40, 20, 0.06)', // 次按钮底色
   btnGhostBorder: 'rgba(60, 40, 20, 0.22)', // 次按钮描边
@@ -37,11 +37,60 @@ const COLORS = {
 let DPR = 1; // 离屏缓存按物理像素渲染，避免高分屏发虚
 let faceCache = null; // { key, face: canvas[], back: canvas }
 
+// The transparent icon atlas uses four columns and three rows.
+let tileAtlas = null;
+let tileAtlasReady = false;
+
+function loadTileAtlas() {
+  if (tileAtlas || typeof tt === 'undefined' || typeof tt.createImage !== 'function') return;
+  tileAtlas = tt.createImage();
+  tileAtlas.onload = () => {
+    tileAtlasReady = true;
+    faceCache = null;
+  };
+  tileAtlas.onerror = () => {
+    console.warn('[cards] Failed to load food tiles; using emoji fallback');
+  };
+  tileAtlas.src = 'assets/cards/item-icons.png';
+}
+
+function drawTypeIcon(ctx, rect, typeIndex, fontSize) {
+  const type = VEGETABLES[typeIndex];
+  if (tileAtlasReady && type.sprite !== undefined) {
+    const cellW = tileAtlas.width / 4;
+    const cellH = tileAtlas.height / 3;
+    // Trim the atlas cell's empty margin so the artwork fills the card face.
+    const sourceW = cellW * 0.76;
+    const sourceH = cellH * 0.76;
+    // The egg and tomato sit lower in their cells; include the bottom outlines.
+    const offsetY = (type.key === 'egg' || type.key === 'tomato') ? cellH * 0.06 : 0;
+    const crop = [(type.sprite % 4) * cellW + (cellW - sourceW) / 2,
+      Math.floor(type.sprite / 4) * cellH + (cellH - sourceH) / 2 + offsetY];
+    const scale = Math.min(rect.w * 0.94 / sourceW, rect.h * 0.94 / sourceH);
+    const w = sourceW * scale;
+    const h = sourceH * scale;
+    ctx.save();
+    roundRect(ctx, rect.x, rect.y, rect.w, rect.h, rect.w * 0.18);
+    ctx.clip();
+    ctx.drawImage(tileAtlas, crop[0], crop[1], sourceW, sourceH,
+      rect.x + (rect.w - w) / 2, rect.y + (rect.h - h) / 2, w, h);
+    ctx.restore();
+    return;
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = Math.round(fontSize) + 'px sans-serif';
+  ctx.fillText(type.emoji, rect.x + rect.w / 2, rect.y + rect.h / 2);
+}
+
 // 背景渐变对象缓存，避免每帧重复创建（创建渐变开销较大）
 let bgGradient = null;
 
 function initRender(dpr) {
   DPR = dpr || 1;
+  faceCache = null;
+  bgGradient = null;
+  loadTileAtlas();
 }
 
 // 仅构建圆角矩形路径，不填充不描边，由调用方自行 fill / stroke
@@ -74,28 +123,42 @@ function drawBackground(ctx, layout) {
 
 /** 在给定上下文上画一张牌，typeIndex = -1 表示牌背 */
 function paintCard(ctx, rect, typeIndex) {
-  // 圆角随卡宽等比缩放，保证不同屏幕下形状一致
-  const radius = rect.w * 0.18;
+  const radius = rect.w * 0.1;
+  const edge = Math.max(2, rect.h * 0.085);
+  const inset = 0.6;
+  ctx.fillStyle = '#7150AF';
+  roundRect(ctx, rect.x + inset, rect.y + inset, rect.w - inset * 2, rect.h - inset * 2, radius);
+  ctx.fill();
+  ctx.fillStyle = '#BA9AEC';
+  roundRect(ctx, rect.x + inset, rect.y + inset, rect.w - inset * 2, rect.h - edge * 0.5 - inset, radius);
+  ctx.fill();
+  const face = { x: rect.x + inset, y: rect.y + inset, w: rect.w - inset * 2, h: rect.h - edge - inset };
+  ctx.fillStyle = typeIndex >= 0 ? COLORS.cardFace : COLORS.cardBack;
+  roundRect(ctx, face.x, face.y, face.w, face.h, radius);
+  ctx.fill();
+  ctx.strokeStyle = COLORS.cardFaceBorder;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  if (typeIndex >= 0) drawTypeIcon(ctx, face, typeIndex, Math.min(face.w * 0.88, face.h * 0.8));
+}
 
-  if (typeIndex >= 0) {
-    ctx.fillStyle = COLORS.cardFace;
-    roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+// Panel borders surround the existing card areas without changing hit rectangles.
+function drawPurplePanel(ctx, area, padding = 7) {
+  if (area.w <= 0 || area.h <= 0) return;
+  const x = area.x - padding;
+  const y = area.y - padding;
+  const w = area.w + padding * 2;
+  const h = area.h + padding * 2;
+  const layers = [
+    [0, 3, w, h, '#49335F'],
+    [0, 0, w, h - 2, '#9C7ACB'],
+    [1.5, 1.5, w - 3, h - 7, '#F5DEFF'],
+    [5, 5, w - 10, h - 14, '#49355F'],
+  ];
+  for (const layer of layers) {
+    ctx.fillStyle = layer[4];
+    roundRect(ctx, x + layer[0], y + layer[1], layer[2], layer[3], 12);
     ctx.fill();
-    ctx.strokeStyle = COLORS.cardFaceBorder;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = Math.round(rect.h * 0.5) + 'px sans-serif';
-    ctx.fillText(VEGETABLES[typeIndex].emoji, rect.x + rect.w / 2, rect.y + rect.h / 2);
-  } else {
-    ctx.fillStyle = COLORS.cardBack;
-    roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
-    ctx.fill();
-    ctx.strokeStyle = COLORS.cardBackBorder;
-    ctx.lineWidth = 1;
-    ctx.stroke();
   }
 }
 
@@ -109,7 +172,7 @@ function renderCardCanvas(w, h, typeIndex) {
   return canvas;
 }
 
-/** 按卡牌尺寸缓存 6 种蔬菜正面 + 1 张牌背，尺寸变化时重建 */
+/** 按卡牌尺寸缓存全部正面和牌背，尺寸变化时重建 */
 function ensureFaceCache(w, h) {
   const key = Math.round(w * 10) / 10 + 'x' + Math.round(h * 10) / 10 + '@' + DPR;
   if (faceCache && faceCache.key === key) return faceCache;
@@ -167,7 +230,9 @@ function drawCard(ctx, rect, typeIndex, opts) {
 // 空位：虚线圆角框，用于槽位空档与池中已取走的位置
 function drawSlotBox(ctx, rect) {
   const radius = rect.w * 0.18;
-  ctx.setLineDash([5, 5]);
+  ctx.fillStyle = '#3F315C';
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+  ctx.fill();
   ctx.strokeStyle = COLORS.slotBorder;
   ctx.lineWidth = 1.5;
   roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
@@ -185,18 +250,24 @@ function drawYard(ctx, layout, board, anim) {
     // 从最浅一层画到顶张：顶张最后画，完整压在最上层
     for (let i = column.length - 1; i >= 0; i--) {
       const depth = cfg.columnDepth - 1 - i;
-      const rect = layout.yardCards[c * cfg.columnDepth + depth];
+      const base = layout.yardCards[c * cfg.columnDepth + depth];
+      const offset = cfg.columnDepth > 1
+        ? layout.yardCards[c * cfg.columnDepth + 1].y - layout.yardCards[c * cfg.columnDepth].y : 0;
+      const rect = flipT !== undefined
+        ? { ...base, y: base.y - offset * (1 - easeOutCubic(Math.min(1, flipT / FLIP_DURATION))) } : base;
 
-      if (i === 0 && flipT !== undefined) {
-        // 翻面：前半段牌背压扁，后半段正面展开
-        const p = Math.min(1, flipT / FLIP_DURATION);
-        drawCard(ctx, rect, p < 0.5 ? -1 : column[0], {
-          scaleY: Math.abs(1 - 2 * p),
-          noCache: true,
-        });
-      } else {
-        drawCard(ctx, rect, i === 0 ? column[i] : -1);
+      // Fine backing edges give the tall columns a tightly packed silhouette.
+      // These are decorative; the real cards retain their existing hit areas.
+      if (i > 0) {
+        const next = layout.yardCards[c * cfg.columnDepth + depth + 1];
+        const steps = Math.max(1, Math.ceil((next.y - rect.y) / Math.max(4, rect.w * 0.18)));
+        for (let step = 0; step < steps; step++) {
+          drawCard(ctx, { ...rect, y: rect.y + (next.y - rect.y) * step / steps }, -1);
+        }
+        continue;
       }
+
+      drawCard(ctx, rect, i === 0 ? column[i] : -1);
     }
   }
 }
@@ -206,7 +277,7 @@ function drawPool(ctx, layout, board) {
   for (let i = 0; i < layout.poolCards.length; i++) {
     const rect = layout.poolCards[i];
     if (board.pool[i] === null) {
-      drawSlotBox(ctx, rect);
+      // 抽走后保留空白，与参考中的明牌区一致。
     } else {
       drawCard(ctx, rect, board.pool[i]);
     }
@@ -218,9 +289,7 @@ function drawCollect(ctx, layout, board, anim) {
   const area = layout.collect;
   const hasTarget = board.targetType >= 0;
 
-  ctx.fillStyle = COLORS.collectBg;
-  roundRect(ctx, area.x, area.y, area.w, area.h, 10);
-  ctx.fill();
+  drawPurplePanel(ctx, area, 3);
 
   for (let i = 0; i < area.slots.length; i++) {
     const rect = area.slots[i];
@@ -244,18 +313,7 @@ function drawCollect(ctx, layout, board, anim) {
         ctx.scale(popScale, popScale);
         ctx.translate(-cx, -cy);
       }
-      ctx.fillStyle = COLORS.cardFace;
-      roundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
-      ctx.fill();
-
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = Math.round(Math.min(rect.w, rect.h) * 0.78) + 'px sans-serif';
-      ctx.fillText(
-        VEGETABLES[board.targetType].emoji,
-        rect.x + rect.w / 2,
-        rect.y + rect.h / 2,
-      );
+      paintCard(ctx, rect, board.targetType);
       ctx.restore();
     } else {
       ctx.setLineDash([2, 2]);
@@ -271,21 +329,30 @@ function drawCollect(ctx, layout, board, anim) {
 // 绘制槽位：有牌画正面，空位画虚线框；正在消除的三张缩放上浮淡出
 function drawTray(ctx, layout, board, anim) {
   const clearing = anim && anim.clears.length ? anim.clears[0] : null;
+  const pending = anim && anim.flights.find((f) => f.trayAt !== undefined);
+  layout.traySlots.forEach((rect) => drawSlotBox(ctx, rect));
 
   for (let i = 0; i < layout.traySlots.length; i++) {
-    const rect = layout.traySlots[i];
+    let rect = layout.traySlots[i];
     const card = board.tray[i];
     if (!card) {
-      drawSlotBox(ctx, rect);
       continue;
+    }
+
+    if (pending && i >= pending.trayAt) rect = layout.traySlots[i + 1];
+    const moving = anim && anim.shifts.find((item) => item.card === card);
+    if (moving) {
+      const t = easeOutCubic(Math.min(1, moving.t / moving.duration));
+      rect = { ...rect, x: moving.from.x + (moving.to.x - moving.from.x) * t,
+        y: moving.from.y + (moving.to.y - moving.from.y) * t };
     }
 
     if (clearing && clearing.indices.indexOf(i) >= 0) {
       const p = Math.min(1, clearing.t / clearing.duration);
       drawCard(ctx, rect, card.type, {
-        alpha: 1 - p,
-        scale: 1 - p,
-        dy: -8 * p,
+        alpha: 1 - Math.max(0, (p - 0.2) / 0.8),
+        scale: p < 0.2 ? 1 + p * 0.5 : 1.1 * (1 - (p - 0.2) / 0.8),
+        dy: -12 * p,
         noCache: true,
       });
     } else {
@@ -301,97 +368,145 @@ function drawFlights(ctx, anim) {
     const f = anim.flights[i];
     if (f.t < 0) continue;
     const p = easeOutCubic(Math.min(1, f.t / f.duration));
+    const lift = Math.sin(Math.PI * p);
     const rect = {
       x: f.from.x + (f.to.x - f.from.x) * p,
-      y: f.from.y + (f.to.y - f.from.y) * p,
+      y: f.from.y + (f.to.y - f.from.y) * p - f.arc * lift,
       w: f.from.w + (f.to.w - f.from.w) * p,
       h: f.from.h + (f.to.h - f.from.h) * p,
     };
-    drawCard(ctx, rect, f.type, { noCache: true });
+    ctx.save();
+    const cx = rect.x + rect.w / 2;
+    const cy = rect.y + rect.h / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.12 * lift);
+    ctx.translate(-cx, -cy);
+    ctx.shadowColor = 'rgba(25, 12, 55, 0.3)';
+    ctx.shadowBlur = 9 * lift;
+    ctx.shadowOffsetY = 5 * lift;
+    drawCard(ctx, rect, f.type, { noCache: true, scale: 1 + 0.1 * lift });
+    ctx.restore();
+  }
+}
+
+function drawBursts(ctx, anim) {
+  if (!anim) return;
+  for (const burst of anim.bursts) {
+    const p = Math.min(1, burst.t / burst.duration);
+    ctx.save();
+    ctx.globalAlpha = Math.sin(Math.PI * Math.sqrt(p));
+    for (let i = 0; i < burst.count; i++) {
+      const angle = i * Math.PI * 2 / burst.count + 0.3;
+      const distance = burst.size * (0.15 + p * 0.85);
+      const x = burst.x + Math.cos(angle) * distance;
+      const y = burst.y + Math.sin(angle) * distance - p * 10;
+      const radius = burst.size * (i % 2 ? 0.12 : 0.2) * (1 - p * 0.65);
+      ctx.fillStyle = i % 3 ? '#FFD85B' : '#FFF9C4';
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4 + p * 0.6;
+        const r = k % 2 ? radius * 0.28 : radius;
+        const px = x + Math.cos(a) * r;
+        const py = y + Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
 }
 
 // 绘制顶部信息栏：标题、收集目标、进度条、侧边栏奖励与每日挑战入口
 function drawHud(ctx, layout, board, dailyLabel, sidebarLabel) {
   const { hud } = layout;
-
-  // 右上角固定留给系统胶囊按钮，HUD 内容一律左对齐
-  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-
-  ctx.fillStyle = COLORS.text;
-  ctx.font = 'bold 18px sans-serif';
-  ctx.fillText('挖菜菜', hud.x, hud.y + 12);
-
-  if (dailyLabel) {
-    const btn = hud.daily;
-    ctx.fillStyle = COLORS.hudBtn;
-    roundRect(ctx, btn.x, btn.y, btn.w, btn.h, btn.h / 2);
+  for (const [btn, label] of [[hud.sidebar, sidebarLabel], [hud.daily, dailyLabel]]) {
+    if (!label) continue;
+    ctx.fillStyle = '#3B85D4';
+    roundRect(ctx, btn.x, btn.y + 3, btn.w, btn.h, 8);
     ctx.fill();
-    ctx.strokeStyle = COLORS.hudBtnBorder;
-    ctx.lineWidth = 1;
+    ctx.fillStyle = '#299FE5';
+    roundRect(ctx, btn.x, btn.y, btn.w, btn.h - 2, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#DDD8FF';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
-
-    ctx.fillStyle = COLORS.text;
+    ctx.fillStyle = '#FFFFFF';
     ctx.font = '11px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(dailyLabel, btn.x + btn.w / 2, btn.y + btn.h / 2);
-    ctx.textAlign = 'left';
+    ctx.fillText(label, btn.x + btn.w / 2, btn.y + btn.h / 2);
   }
-
-  if (sidebarLabel && hud.sidebar) {
-    const btn = hud.sidebar;
-    ctx.fillStyle = COLORS.hudBtn;
-    roundRect(ctx, btn.x, btn.y, btn.w, btn.h, btn.h / 2);
-    ctx.fill();
-    ctx.strokeStyle = COLORS.hudBtnBorder;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.fillStyle = COLORS.text;
-    ctx.font = '11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(sidebarLabel, btn.x + btn.w / 2, btn.y + btn.h / 2);
-    ctx.textAlign = 'left';
-  }
-
+  const title = hud.title;
+  ctx.fillStyle = '#17142D';
+  roundRect(ctx, title.x, title.y, title.w, title.h, 7);
+  ctx.fill();
+  ctx.strokeStyle = '#FFFDEB';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 21px sans-serif';
+  const levelNumber = String(layout.config.id).replace(/[^0-9]/g, '');
+  ctx.fillText(levelNumber ? '第 ' + levelNumber + ' 关' : layout.config.name,
+    title.x + title.w / 2, title.y + title.h / 2);
+  const goal = layout.config.targetGoal;
+  const objective = hud.objective;
+  ctx.font = 'bold 15px sans-serif';
   if (board.targetType < 0) {
-    ctx.fillStyle = COLORS.textMuted;
-    ctx.font = '12px sans-serif';
-    ctx.fillText('点击蔬菜作为收集目标', hud.x, hud.y + 32);
+    ctx.fillText('选择一种物品，收集 ' + goal + ' 张', layout.W / 2, objective.y + 10);
     return;
   }
-
-  ctx.font = '20px sans-serif';
-  ctx.fillText(VEGETABLES[board.targetType].emoji, hud.x + 74, hud.y + 12);
-
-  // 收集进度条
+  ctx.fillText('收集 ' + goal + ' 张', layout.W / 2 - 16, objective.y + 10);
+  drawTypeIcon(ctx, { x: layout.W / 2 + 39, y: objective.y - 4, w: 28, h: 28 }, board.targetType, 22);
   const bar = hud.bar;
-  const goal = layout.config.targetGoal;
-  const ratio = Math.min(1, board.collected / goal);
   ctx.fillStyle = COLORS.barTrack;
   roundRect(ctx, bar.x, bar.y, bar.w, bar.h, bar.h / 2);
   ctx.fill();
-
+  const ratio = Math.min(1, board.collected / goal);
   if (ratio > 0) {
     ctx.fillStyle = COLORS.barFill;
     roundRect(ctx, bar.x, bar.y, Math.max(bar.h, bar.w * ratio), bar.h, bar.h / 2);
     ctx.fill();
   }
-
-  ctx.fillStyle = COLORS.textMuted;
-  ctx.font = '11px sans-serif';
-  ctx.fillText(board.collected + ' / ' + goal, bar.x + bar.w + 8, bar.y + bar.h / 2);
+  ctx.fillStyle = '#FFFDEB';
+  ctx.textAlign = 'left';
+  ctx.font = '10px sans-serif';
+  ctx.fillText(board.collected + '/' + goal, bar.x + bar.w + 7, bar.y + bar.h / 2);
 }
 
-// 对局绘制：背景 + 四区 + 飞牌 + HUD
+function drawChooseTarget(ctx, layout, board) {
+  if (board.targetType >= 0) return;
+  const area = layout.yard;
+  const w = Math.min(area.w - 28, 310);
+  const h = Math.min(area.h - layout.cardH - 28, 150);
+  if (h < 64) return;
+  const rect = { x: area.x + (area.w - w) / 2, y: area.y + 12, w, h };
+  drawPurplePanel(ctx, rect, 3);
+  ctx.fillStyle = '#FFFDEB';
+  roundRect(ctx, rect.x, rect.y, rect.w, rect.h - 5, 10);
+  ctx.fill();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#238EDC';
+  ctx.font = 'bold ' + Math.min(24, Math.round(w * 0.078)) + 'px sans-serif';
+  ctx.fillText('点击一种你想', layout.W / 2, rect.y + h * 0.38);
+  ctx.fillStyle = '#654794';
+  ctx.fillText('收集的物品', layout.W / 2, rect.y + h * 0.68);
+}
+
 function drawBoard(ctx, layout, board, anim, dailyLabel, sidebarLabel) {
   drawBackground(ctx, layout);
+  drawPurplePanel(ctx, layout.yard);
+  if (layout.poolCards.length) drawPurplePanel(ctx, layout.pool);
+  drawPurplePanel(ctx, layout.tray);
   drawYard(ctx, layout, board, anim);
+  drawChooseTarget(ctx, layout, board);
   drawPool(ctx, layout, board);
   drawCollect(ctx, layout, board, anim);
   drawTray(ctx, layout, board, anim);
   drawFlights(ctx, anim);
+  drawBursts(ctx, anim);
   drawHud(ctx, layout, board, dailyLabel, sidebarLabel);
 }
 
@@ -422,6 +537,7 @@ function drawModal(ctx, layout, opts) {
   ctx.fillRect(0, 0, layout.W, layout.H);
 
   const m = layout.modal;
+  drawPurplePanel(ctx, m, 5);
   ctx.fillStyle = COLORS.panel;
   roundRect(ctx, m.x, m.y, m.w, m.h, 14);
   ctx.fill();

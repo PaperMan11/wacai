@@ -27,6 +27,8 @@ const {
   clear,
   flip,
   pop,
+  shift,
+  burst,
   update: updateAnim,
 } = require('./src/anim');
 const { initRender, drawBoard, drawModal } = require('./src/render');
@@ -95,6 +97,8 @@ function resetAnim() {
   anim.flights.length = 0;
   anim.clears.length = 0;
   anim.pops.length = 0;
+  anim.shifts.length = 0;
+  anim.bursts.length = 0;
   anim.flips = {};
   anim.busy = false;
 }
@@ -198,6 +202,7 @@ function applyCard(card) {
 
   if (placed.zone === 'collect') {
     pop(anim, placed.index);
+    burst(anim, layout.collect.slots[placed.index]);
     settle(board);
     return;
   }
@@ -205,7 +210,12 @@ function applyCard(card) {
   if (placed.clearIndices.length) {
     const rects = placed.clearIndices.map((i) => layout.traySlots[i]);
     clear(anim, placed.clearIndices, rects, () => {
+      const previous = board.tray.slice();
       clearTray(board, placed.clearIndices);
+      board.tray.forEach((item, i) => {
+        const old = previous.indexOf(item);
+        if (old !== i) shift(anim, item, layout.traySlots[old], layout.traySlots[i]);
+      });
       settle(board);
     });
   } else {
@@ -236,7 +246,14 @@ function tapPlaying(px, py) {
   if (!card) return;
 
   const from = hitRect(hit);
-  const to = slotRect(previewSlot(board, card));
+  const slot = previewSlot(board, card);
+  const to = slotRect(slot);
+  burst(anim, from, 5);
+  if (slot.zone === 'tray') {
+    board.tray.forEach((item, i) => {
+      if (i >= slot.index) shift(anim, item, layout.traySlots[i], layout.traySlots[i + 1]);
+    });
+  }
 
   // 只有取走顶张才会露出下一张，其余牌被取走后无需翻面
   if (hit.kind === 'col' && card.index === 0 && board.columns[hit.col].length) {
@@ -245,6 +262,8 @@ function tapPlaying(px, py) {
 
   fly(anim, {
     type: card.type,
+    duration: slot.zone === 'collect' ? 0.42 : 0.3,
+    trayAt: slot.zone === 'tray' ? slot.index : undefined,
     from: { x: from.x, y: from.y, w: from.w, h: from.h },
     to: { x: to.x, y: to.y, w: to.w, h: to.h },
     onDone: () => applyCard(card),
