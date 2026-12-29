@@ -56,6 +56,7 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
   const toolbarW = 68;
   const toolbarGap = 8;
   const toolbarY = hudY;
+  const titleW = Math.min(128, W - 2 * (MARGIN + 60));
   const trayGridW = config.traySize * cardW + (config.traySize - 1) * gap;
   const trayX = (W - trayGridW) / 2;
 
@@ -151,11 +152,12 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
     sectionGap,
     hud: {
       x: MARGIN, y: hudY, w: W - 2 * MARGIN, h: yardY - hudY - 12,
-      title: { x: W / 2 - 64, y: titleY, w: 128, h: 32 },
+      title: { x: (W - titleW) / 2, y: titleY, w: titleW, h: 32 },
       objective: { x: MARGIN, y: titleY + 43, w: W - MARGIN * 2, h: 24 },
       bar: { x: W / 2 - 70, y: titleY + 70, w: 112, h: 5 },
       sidebar: { x: MARGIN, y: toolbarY, w: toolbarW, h: 28 },
       daily: { x: MARGIN + toolbarW + toolbarGap, y: toolbarY, w: toolbarW, h: 28 },
+      settings: { x: W - MARGIN - 52, y: titleY + 2, w: 52, h: 28 },
     },
     yard: { x: startX, y: yardY, w: gridW, h: yardH },
     pool: { x: startX, y: poolY, w: gridW, h: poolH },
@@ -165,6 +167,10 @@ function computeLayout(W, H, safeArea, capsule, cfg) {
     poolCards,
     traySlots,
     modal,
+    settings: {
+      music: { x: modalX + 20, y: modalY + 55, w: modalW - 40, h: 38 },
+      hit: { x: modalX + 20, y: modalY + 99, w: modalW - 40, h: 38 },
+    },
   };
 }
 

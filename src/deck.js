@@ -10,6 +10,15 @@ const solver = require('../tools/solver');
 
 const MAX_COMPOSE_ATTEMPTS = 100; // 首点补暗牌最多重排次数
 
+function levelTypes(cfg) {
+  const keys = cfg.typeKeys || VEGETABLES.slice(0, cfg.otherCounts.length + 1).map((type) => type.key);
+  return keys.map((key) => {
+    const index = VEGETABLES.findIndex((type) => type.key === key);
+    if (index < 0) throw new Error('[deck] Unknown card type: ' + key);
+    return index;
+  });
+}
+
 function shuffle(list, rand) {
   for (let i = list.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -45,10 +54,19 @@ function dealPreview(rand, cfg) {
   const random = rand || Math.random;
   const quotas = shuffle([config.targetCount].concat(config.otherCounts), random);
   const types = [];
-  for (let t = 0; t < VEGETABLES.length; t++) {
-    for (let i = 0; i < quotas[t]; i++) types.push(t);
+  const activeTypes = levelTypes(config);
+  for (let t = 0; t < activeTypes.length; t++) {
+    for (let i = 0; i < quotas[t]; i++) types.push(activeTypes[t]);
   }
   shuffle(types, random);
+  // Reserve visible pool positions for requested preview assets, preserving counts.
+  (config.previewKeys || []).forEach((key, index) => {
+    const type = VEGETABLES.findIndex((item) => item.key === key);
+    const destination = config.columns * config.columnDepth + index;
+    const source = types.indexOf(type);
+    if (source < 0 || index >= config.poolCount) return;
+    [types[source], types[destination]] = [types[destination], types[source]];
+  });
   return splitCards(types, config);
 }
 
@@ -76,7 +94,7 @@ function allocateQuotas(visible, targetType, cfg) {
 
   const others = [];
   let used = cfg.targetCount;
-  for (let t = 0; t < VEGETABLES.length; t++) {
+  for (const t of levelTypes(cfg)) {
     if (t === targetType) continue;
     others.push(t);
     quotas[t] = Math.max(gSize, Math.ceil(visible[t] / gSize) * gSize);

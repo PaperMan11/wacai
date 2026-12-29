@@ -37,9 +37,33 @@ const COLORS = {
 let DPR = 1; // 离屏缓存按物理像素渲染，避免高分屏发虚
 let faceCache = null; // { key, face: canvas[], back: canvas }
 
-// The transparent icon atlas uses four columns and three rows.
+// Tight crops exclude transparent cell padding and generation edge artifacts.
+// Bounds use cartoon-items-v2.png's 2172 x 724 coordinate space.
+const TILE_ATLAS_WIDTH = 2172;
+const TILE_ATLAS_HEIGHT = 724;
+const TILE_BOUNDS = [
+  [75, 30, 285, 310], [445, 30, 270, 315],
+  [790, 30, 275, 315], [1125, 40, 285, 300],
+  [1465, 60, 320, 265], [1850, 60, 285, 275],
+  [30, 440, 330, 225], [420, 385, 300, 315],
+  [800, 390, 210, 310], [1100, 390, 325, 310],
+  [1465, 410, 325, 285],
+];
 let tileAtlas = null;
 let tileAtlasReady = false;
+const itemImages = Object.create(null);
+
+function loadItemImages() {
+  if (typeof tt === 'undefined' || typeof tt.createImage !== 'function') return;
+  VEGETABLES.forEach((type) => {
+    if (!type.image || itemImages[type.key]) return;
+    const entry = { image: tt.createImage(), ready: false };
+    itemImages[type.key] = entry;
+    entry.image.onload = () => { entry.ready = true; faceCache = null; };
+    entry.image.onerror = (error) => console.warn('[cards] Failed to load ' + type.image, error);
+    entry.image.src = type.image;
+  });
+}
 
 function loadTileAtlas() {
   if (tileAtlas || typeof tt === 'undefined' || typeof tt.createImage !== 'function') return;
@@ -51,28 +75,33 @@ function loadTileAtlas() {
   tileAtlas.onerror = () => {
     console.warn('[cards] Failed to load food tiles; using emoji fallback');
   };
-  tileAtlas.src = 'assets/cards/item-icons.png';
+  tileAtlas.src = 'assets/cards/cartoon-items-v2.png';
 }
 
 function drawTypeIcon(ctx, rect, typeIndex, fontSize) {
   const type = VEGETABLES[typeIndex];
-  if (tileAtlasReady && type.sprite !== undefined) {
-    const cellW = tileAtlas.width / 4;
-    const cellH = tileAtlas.height / 3;
-    // Trim the atlas cell's empty margin so the artwork fills the card face.
-    const sourceW = cellW * 0.76;
-    const sourceH = cellH * 0.76;
-    // The egg and tomato sit lower in their cells; include the bottom outlines.
-    const offsetY = (type.key === 'egg' || type.key === 'tomato') ? cellH * 0.06 : 0;
-    const crop = [(type.sprite % 4) * cellW + (cellW - sourceW) / 2,
-      Math.floor(type.sprite / 4) * cellH + (cellH - sourceH) / 2 + offsetY];
-    const scale = Math.min(rect.w * 0.94 / sourceW, rect.h * 0.94 / sourceH);
+  const item = itemImages[type.key];
+  const standalone = item && item.ready;
+  if (standalone || (tileAtlasReady && type.sprite !== undefined)) {
+    const source = standalone ? item.image : tileAtlas;
+    const bounds = standalone ? type.bounds : TILE_BOUNDS[type.sprite];
+    const referenceW = standalone ? (type.imageSize || [1254, 1254])[0] : TILE_ATLAS_WIDTH;
+    const referenceH = standalone ? (type.imageSize || [1254, 1254])[1] : TILE_ATLAS_HEIGHT;
+    const sourceW = bounds[2] * source.width / referenceW;
+    const sourceH = bounds[3] * source.height / referenceH;
+    const crop = [bounds[0] * source.width / referenceW,
+      bounds[1] * source.height / referenceH];
+    // Tall, narrow silhouettes need more height to read as large as round icons.
+    const narrow = sourceW / sourceH < 0.9;
+    const widthFill = narrow ? 0.88 : 0.84;
+    const heightFill = narrow ? 0.90 : 0.84;
+    const scale = Math.min(rect.w * widthFill / sourceW, rect.h * heightFill / sourceH);
     const w = sourceW * scale;
     const h = sourceH * scale;
     ctx.save();
     roundRect(ctx, rect.x, rect.y, rect.w, rect.h, rect.w * 0.18);
     ctx.clip();
-    ctx.drawImage(tileAtlas, crop[0], crop[1], sourceW, sourceH,
+    ctx.drawImage(source, crop[0], crop[1], sourceW, sourceH,
       rect.x + (rect.w - w) / 2, rect.y + (rect.h - h) / 2, w, h);
     ctx.restore();
     return;
@@ -91,6 +120,7 @@ function initRender(dpr) {
   faceCache = null;
   bgGradient = null;
   loadTileAtlas();
+  loadItemImages();
 }
 
 // 仅构建圆角矩形路径，不填充不描边，由调用方自行 fill / stroke
@@ -167,7 +197,10 @@ function renderCardCanvas(w, h, typeIndex) {
   canvas.width = Math.max(1, Math.round(w * DPR));
   canvas.height = Math.max(1, Math.round(h * DPR));
   const g = canvas.getContext('2d');
-  g.scale(DPR, DPR);
+  // Match the rounded backing dimensions exactly to avoid another resampling step.
+  g.scale(canvas.width / w, canvas.height / h);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
   paintCard(g, { x: 0, y: 0, w, h }, typeIndex);
   return canvas;
 }
@@ -421,7 +454,7 @@ function drawBursts(ctx, anim) {
 function drawHud(ctx, layout, board, dailyLabel, sidebarLabel) {
   const { hud } = layout;
   ctx.textBaseline = 'middle';
-  for (const [btn, label] of [[hud.sidebar, sidebarLabel], [hud.daily, dailyLabel]]) {
+  for (const [btn, label] of [[hud.sidebar, sidebarLabel], [hud.daily, dailyLabel], [hud.settings, '设置']]) {
     if (!label) continue;
     ctx.fillStyle = '#3B85D4';
     roundRect(ctx, btn.x, btn.y + 3, btn.w, btn.h, 8);
@@ -567,4 +600,20 @@ function drawModal(ctx, layout, opts) {
   }
 }
 
-module.exports = { initRender, drawBoard, drawModal };
+function drawSettings(ctx, layout, settings) {
+  drawModal(ctx, layout, { title: '声音设置', lines: [], primary: '返回游戏' });
+  for (const [rect, label, enabled] of [
+    [layout.settings.music, '背景音乐', settings.music],
+    [layout.settings.hit, '命中音效', settings.hit],
+  ]) {
+    ctx.fillStyle = COLORS.panelText;
+    ctx.font = '16px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, rect.x + 8, rect.y + rect.h / 2);
+    const toggle = { x: rect.x + rect.w - 76, y: rect.y + 3, w: 72, h: rect.h - 6 };
+    drawButton(ctx, toggle, enabled ? '已开启' : '已关闭', enabled);
+  }
+}
+
+module.exports = { initRender, drawBoard, drawModal, drawSettings };

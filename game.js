@@ -20,7 +20,7 @@ const {
   settle,
   reviveReturn,
 } = require('./src/board');
-const { hitBoard, hitDaily, hitSidebar, hitModalButton } = require('./src/input');
+const { pointInRect, hitBoard, hitDaily, hitSidebar, hitModalButton } = require('./src/input');
 const {
   createAnimator,
   fly,
@@ -31,7 +31,8 @@ const {
   burst,
   update: updateAnim,
 } = require('./src/anim');
-const { initRender, drawBoard, drawModal } = require('./src/render');
+const { initRender, drawBoard, drawModal, drawSettings } = require('./src/render');
+const { createAudio } = require('./src/audio');
 const storage = require('./src/storage');
 const rng = require('./src/rng');
 const levels = require('./levels');
@@ -43,7 +44,7 @@ const sidebar = require('./src/sidebar');
 sidebar.init();
 
 const sys = tt.getSystemInfoSync();
-const DPR = Math.min(sys.pixelRatio || 1, 2);
+const DPR = Math.max(1, Number(sys.pixelRatio) || 1);
 const W = sys.windowWidth;
 const H = sys.windowHeight;
 
@@ -52,6 +53,8 @@ const ctx = canvas.getContext('2d');
 canvas.width = Math.round(W * DPR);
 canvas.height = Math.round(H * DPR);
 ctx.scale(DPR, DPR);
+ctx.imageSmoothingEnabled = true;
+ctx.imageSmoothingQuality = 'high';
 
 initRender(DPR);
 
@@ -78,6 +81,9 @@ function buildLayout(levelConfig) {
 let layout = buildLayout(currentLevel);
 const anim = createAnimator();
 const save = storage.load();
+const audio = createAudio(save.audio);
+audio.resume();
+let settingsOpen = false;
 
 // 激励视频广告管理器：多场景实例，启动时自动预加载所有已注册场景
 // 当前只用 revive 场景，后续扩展（daily-double / unlock-level 等）只需在 ad.js 的 SCENE_AD_IDS 加一行
@@ -201,6 +207,7 @@ function applyCard(card) {
   const placed = placeCard(board, card);
 
   if (placed.zone === 'collect') {
+    audio.playHit();
     pop(anim, placed.index);
     burst(anim, layout.collect.slots[placed.index]);
     settle(board);
@@ -208,6 +215,7 @@ function applyCard(card) {
   }
 
   if (placed.clearIndices.length) {
+    audio.playHit();
     const rects = placed.clearIndices.map((i) => layout.traySlots[i]);
     clear(anim, placed.clearIndices, rects, () => {
       const previous = board.tray.slice();
@@ -294,6 +302,23 @@ function playReviveReturn(cards) {
 }
 
 function handleTap(px, py) {
+  audio.resume();
+  if (settingsOpen) {
+    for (const key of ['music', 'hit']) {
+      if (pointInRect(px, py, layout.settings[key])) {
+        save.audio[key] = !save.audio[key];
+        storage.saveNow(save);
+        audio.changed();
+        return;
+      }
+    }
+    if (hitModalButton(layout, px, py, true) === 0) settingsOpen = false;
+    return;
+  }
+  if (!sidebarOpen && !notice && pointInRect(px, py, layout.hud.settings)) {
+    settingsOpen = true;
+    return;
+  }
   // 侧边栏复访弹窗优先（独立于 notice 的另一个弹窗层）
   if (sidebarOpen) {
     if (anim.busy) return;
@@ -425,11 +450,13 @@ function loop(now) {
   last = now;
   if (dt > 0.05) dt = 0.05;
 
-  updateAnim(anim, dt);
+  if (!settingsOpen) updateAnim(anim, dt);
   recordIfNeeded();
   drawBoard(ctx, layout, board, anim, dailyLabel(), sidebarLabel());
 
-  if (sidebarOpen) {
+  if (settingsOpen) {
+    drawSettings(ctx, layout, save.audio);
+  } else if (sidebarOpen) {
     drawModal(ctx, layout, {
       title: '抖音首页侧边栏入口奖励',
       lines: sidebarFromSidebar
@@ -476,9 +503,11 @@ function loop(now) {
 }
 
 tt.onHide(() => {
+  audio.hide();
   last = 0;
 });
 tt.onShow(() => {
+  audio.show();
   last = 0;
 });
 

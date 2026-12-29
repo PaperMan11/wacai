@@ -20,5 +20,6 @@ module.exports = {
   groupSize: 3,
   targetGoal: 12,
   targetCount: 12,
+  typeKeys: ['pepper', 'carrot', 'corn', 'garlic', 'log', 'mushroom', 'bread', 'honey', 'milk', 'umbrella', 'friedEgg'],
   otherCounts: [12, 12, 12, 12, 12, 12, 12, 12, 12, 6],
 };

@@ -7,6 +7,7 @@ const KEY = 'wacai.save.v1';
 
 const DEFAULT_SAVE = {
   version: 1,
+  audio: { music: true, hit: true },
   stats: { plays: 0, wins: 0, bestCollected: 0 },
   daily: { date: '', won: false, collected: -1 }, // collected < 0 表示当天还没挑战
   sidebar: { date: '', claimed: false },         // 侧边栏复访奖励，每日一次
@@ -25,6 +26,10 @@ function clone(obj) {
 function normalize(raw) {
   const save = clone(DEFAULT_SAVE);
   if (!raw || typeof raw !== 'object') return save;
+  if (raw.audio && typeof raw.audio === 'object') {
+    save.audio.music = raw.audio.music !== false;
+    save.audio.hit = raw.audio.hit !== false;
+  }
 
   if (raw.stats && typeof raw.stats === 'object') {
     save.stats.plays = Number(raw.stats.plays) || 0;

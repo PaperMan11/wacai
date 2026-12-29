@@ -1,7 +1,7 @@
 /**
  * Level 1 —— 经典
  * 7 列 × 6 层 + 21 池 = 63 张，槽位 7，目标 15
- * 与 M0-M3 原版参数一致，可解率约 100%
+ * 新素材预览：蓝莓、西红柿、红菜头、胡萝卜、玉米。
  */
 module.exports = {
   id: 'level1',
@@ -18,5 +18,7 @@ module.exports = {
   groupSize: 3,
   targetGoal: 15,
   targetCount: 15,
-  otherCounts: [12, 12, 9, 9, 6],
+  typeKeys: ['blueberries', 'beetroot', 'tomato', 'carrot', 'corn'],
+  previewKeys: ['blueberries', 'tomato', 'beetroot'],
+  otherCounts: [12, 12, 12, 12],
 };

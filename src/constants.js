@@ -4,17 +4,20 @@
  */
 
 const VEGETABLES = [
-  { key: 'egg', name: '鸡蛋', emoji: '🥚', sprite: 0 },
-  { key: 'broccoli', name: '西兰花', emoji: '🥦', sprite: 1 },
-  { key: 'tomato', name: '番茄', emoji: '🍅', sprite: 2 },
-  { key: 'cheese', name: '奶酪', emoji: '🧀', sprite: 3 },
-  { key: 'eggplant', name: '茄子', emoji: '🍆', sprite: 4 },
-  { key: 'log', name: '木头', emoji: '🪵', sprite: 5 },
-  { key: 'mushroom', name: '蘑菇', emoji: '🍄', sprite: 6 },
-  { key: 'peas', name: '豌豆', emoji: '🫛', sprite: 7 },
-  { key: 'watermelon', name: '西瓜', emoji: '🍉', sprite: 8 },
-  { key: 'blueberry', name: '蓝莓', emoji: '🫐', sprite: 9 },
-  { key: 'boot', name: '雨靴', emoji: '👢', sprite: 10 },
+  { key: 'pepper', name: '青椒', emoji: '🫑', sprite: 0 },
+  { key: 'carrot', name: '胡萝卜', emoji: '🥕', sprite: 1 },
+  { key: 'corn', name: '玉米', emoji: '🌽', sprite: 2 },
+  { key: 'garlic', name: '大蒜', emoji: '🧄', sprite: 3 },
+  { key: 'log', name: '木头', emoji: '🪵', sprite: 4 },
+  { key: 'mushroom', name: '蘑菇', emoji: '🍄', sprite: 5 },
+  { key: 'bread', name: '面包', emoji: '🍞', sprite: 6 },
+  { key: 'honey', name: '蜂蜜', emoji: '🍯', sprite: 7 },
+  { key: 'milk', name: '牛奶', emoji: '🥛', sprite: 8 },
+  { key: 'umbrella', name: '雨伞', emoji: '☂️', sprite: 9 },
+  { key: 'friedEgg', name: '煎蛋', emoji: '🍳', sprite: 10 },
+  { key: 'blueberries', name: '蓝莓', emoji: '🫐', image: 'assets/cards/item-icons.png', imageSize: [1536, 1024], bounds: [450, 740, 252, 240] },
+  { key: 'beetroot', name: '红菜头', emoji: '🫜', image: 'assets/cards/generated/beetroot.png', bounds: [174, 32, 899, 1189] },
+  { key: 'tomato', name: '西红柿', emoji: '🍅', image: 'assets/cards/item-icons.png', imageSize: [1536, 1024], bounds: [830, 74, 252, 248] },
 ];
 
 /** 三张同类消除，跨关卡保持一致 */
